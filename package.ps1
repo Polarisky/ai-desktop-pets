@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Version = "v2.2.1"
+$Version = "v2.3.0"
 $PkgName = "AI-Desktop-Pets-$Version-Portable"
 $ReleaseRoot = Join-Path $Root "release"
 $StageDir = Join-Path $ReleaseRoot $PkgName
@@ -42,18 +42,21 @@ $uninstallBat = "@echo off`r`nchcp 65001 >nul`r`npowershell -ExecutionPolicy Byp
 # Warm, zero-jargon Quick-Start User Card (UTF-8 BOM for Windows Notepad)
 $guide = @"
 ============================================================
-  ✨ AI 像素小桌宠 $Version · 紫猫 & 小白龙 使用小卡片 ✨
-  绿色免安装 · 解压就能玩 · 温柔陪伴每一天
+  ✨ AI 像素小桌宠 $Version · 紫猫 & 小白龙 & 小螃蟹 使用小卡片 ✨
+  绿色免安装 · 解压就能玩 · 中英双语 · 温柔陪伴每一天
 ============================================================
 
 【一、怎么开始玩？（超简单！）】
   1. 先把整个压缩包解压到一个固定文件夹里（不要直接在压缩包里双击哦）。
-  2. 直接双击「启动桌宠.bat」就能马上召唤紫猫和小白龙啦！
-     * 什么都不用额外设置，它自己就能感应到 Codex 干活，
+  2. 直接双击「启动桌宠.bat」就能马上召唤像素小宠物啦！
+     * 开箱自动感应 Antigravity / Codex / Claude Code 干活，
        也能自动联动 网易云音乐 / 汽水音乐 / QQ 音乐！
-  3. （可选）如果想让反应更灵敏——比如 Codex 等你点确认时，
-     小白龙立刻蹦起来提醒你——顺手双击一下「开启增强监听(可选).bat」就行；
+  3. （可选）如果想让反应更灵敏——比如 Codex / Claude 等你点确认时，
+     桌宠立刻蹦起来提醒你——顺手双击一下「开启增强监听(可选).bat」就行；
      随时双击「卸载增强监听.bat」可以一键干干净净恢复原样。
+  4. 右键点击小宠物打开「⚙️ 偏好设置」可一站式切换：
+     主宠阵容（智能随动 / 紫猫+白龙 / 小螃蟹+白龙 / 紫猫+小螃蟹）、
+     中英双语界面、迷你番茄钟倒计时、宠物小衣橱与樱花马卡龙光环！
 
 【二、超好玩的小手势 & 互动彩蛋】
   💖 摸摸头

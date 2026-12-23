@@ -98,10 +98,13 @@ namespace AiDesktopPets
         private FormattedText _cachedTrackFt;
         private readonly Dictionary<string, FormattedText> _particleTextCache = new Dictionary<string, FormattedText>();
 
-        // Gentle floating Health / Stretch / Late-Night reminder toast banner
+        // Gentle floating Health / Stretch / Late-Night reminder toast banner + Mini Pomodoro pill
         private string _bannerText;
         private double _bannerTimer;
         private FormattedText _bannerFt;
+        public int PomodoroRemainingSeconds { get; set; }
+        private string _cachedPomoText;
+        private FormattedText _cachedPomoFt;
 
         private AgentSnapshot _agySnap = new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Idle };
         private AgentSnapshot _codexSnap = new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Idle };
@@ -111,10 +114,12 @@ namespace AiDesktopPets
         // Aura theme palettes
         private static readonly Color ObsidianCatAura    = Color.FromRgb(162, 134, 255); // #A286FF
         private static readonly Color ObsidianDragonAura = Color.FromRgb(255, 206, 108); // #FFCE6C
+        private static readonly Color ObsidianCrabAura   = Color.FromRgb(242, 132, 94);  // #F2845E
         private static readonly Color ObsidianAccent     = Color.FromRgb(94, 234, 212);  // #5EEAD4
 
         private static readonly Color SakuraCatAura      = Color.FromRgb(255, 148, 194); // #FF94C2
         private static readonly Color SakuraDragonAura   = Color.FromRgb(255, 200, 150); // #FFC896
+        private static readonly Color SakuraCrabAura     = Color.FromRgb(255, 156, 136); // #FF9C88
         private static readonly Color SakuraAccent       = Color.FromRgb(148, 242, 220); // #94F2DC
 
         private static readonly Color AlertAura          = Color.FromRgb(255, 118, 96);
@@ -138,6 +143,17 @@ namespace AiDesktopPets
             FontStyles.Normal,
             FontWeights.Medium,
             FontStretches.Normal);
+
+        public static Color GetAuraColorFor(AgentKind kind, AuraTheme theme)
+        {
+            switch (kind)
+            {
+                case AgentKind.Antigravity: return (theme == AuraTheme.SakuraMacaron) ? SakuraCatAura : ObsidianCatAura;
+                case AgentKind.Claude:      return (theme == AuraTheme.SakuraMacaron) ? SakuraCrabAura : ObsidianCrabAura;
+                case AgentKind.Codex:
+                default:                    return (theme == AuraTheme.SakuraMacaron) ? SakuraDragonAura : ObsidianDragonAura;
+            }
+        }
 
         public static Color GetCatAuraColor(AuraTheme theme)
         {
@@ -212,8 +228,8 @@ namespace AiDesktopPets
 
             if (resetPositions || Cat == null || Dragon == null)
             {
-                Cat = new PetEntity(AgentKind.Antigravity, StageWidth * 0.28, 101);
-                Dragon = new PetEntity(AgentKind.Codex, StageWidth * 0.72, 202);
+                Cat = new PetEntity(AgentKind.Antigravity, StageWidth * 0.28, 101, 0);
+                Dragon = new PetEntity(AgentKind.Codex, StageWidth * 0.72, 202, 1);
                 _guestX = StageWidth * 0.5;
             }
             else
@@ -222,11 +238,13 @@ namespace AiDesktopPets
             }
         }
 
-        public void ApplySnapshots(AgentSnapshot agy, AgentSnapshot codex, MusicSnapshot music, GuestSnapshot guest)
+        public void ApplySnapshots(AgentSnapshot leftSnap, AgentSnapshot rightSnap, MusicSnapshot music, GuestSnapshot guest)
         {
-            _agySnap = agy ?? new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Offline };
-            _codexSnap = codex ?? new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Offline };
-            _musicSnap = music ?? new MusicSnapshot { AppName = "汽水音乐", PlayerKind = MusicPlayerKind.SodaMusic };
+            _agySnap = leftSnap ?? new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Offline };
+            _codexSnap = rightSnap ?? new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Offline };
+            if (Cat != null) Cat.SetKind(_agySnap.Kind);
+            if (Dragon != null) Dragon.SetKind(_codexSnap.Kind);
+            _musicSnap = music ?? new MusicSnapshot { AppName = L10n.T("音乐", "Music"), PlayerKind = MusicPlayerKind.SodaMusic };
             _guestSnap = guest ?? new GuestSnapshot { ActiveGuest = GuestKind.None };
         }
 
@@ -354,8 +372,7 @@ namespace AiDesktopPets
         public void TriggerDoubleClickTrick(PetEntity pet, int pixelScale)
         {
             double s = pixelScale;
-            Color catCol = GetCatAuraColor(_currentTheme);
-            Color dragonCol = GetDragonAuraColor(_currentTheme);
+            Color petCol = GetAuraColorFor(pet.Kind, _currentTheme);
             Color accentCol = GetThemeAccentColor(_currentTheme);
 
             pet.OnClicked();
@@ -363,12 +380,19 @@ namespace AiDesktopPets
             if (pet.Kind == AgentKind.Antigravity)
             {
                 // Starlight firework burst!
-                SpawnBurst(pet.X, FloorY - pet.Elevation - 12.0 * s, "star", catCol, 5);
+                SpawnBurst(pet.X, FloorY - pet.Elevation - 12.0 * s, "star", petCol, 5);
                 SpawnBurst(pet.X, FloorY - pet.Elevation - 10.0 * s, "star", accentCol, 4);
                 Color catTextCol = (_currentTheme == AuraTheme.SakuraMacaron)
                     ? Color.FromRgb(255, 206, 228)
                     : Color.FromRgb(220, 206, 255);
-                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", "✨ 喵!", catTextCol, Math.Max(10.0, s * 2.5));
+                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", L10n.T("✨ 喵!", "✨ Meow!"), catTextCol, Math.Max(10.0, s * 2.5));
+            }
+            else if (pet.Kind == AgentKind.Claude)
+            {
+                // Snappy terracotta-coral crab claw sparks!
+                SpawnBurst(pet.X, FloorY - pet.Elevation - 12.0 * s, "star", petCol, 5);
+                SpawnBurst(pet.X, FloorY - pet.Elevation - 9.0 * s, "dot", Color.FromRgb(255, 214, 152), 5);
+                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", L10n.T("🦀 咔嚓!", "🦀 Snip!"), Color.FromRgb(255, 190, 152), Math.Max(10.0, s * 2.5));
             }
             else
             {
@@ -384,11 +408,11 @@ namespace AiDesktopPets
                         Vy = -14.0 - _rng.NextDouble() * 18.0,
                         MaxLife = 0.65,
                         Kind = (i % 2 == 0) ? "star" : "dot",
-                        Color = (i % 2 == 0) ? dragonCol : Color.FromRgb(255, 118, 72),
+                        Color = (i % 2 == 0) ? petCol : Color.FromRgb(255, 118, 72),
                         Size = Math.Max(2.0, s * 0.55)
                     });
                 }
-                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", "🔥 嗷!", dragonCol, Math.Max(10.0, s * 2.5));
+                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", L10n.T("🔥 嗷!", "🔥 Roar!"), petCol, Math.Max(10.0, s * 2.5));
             }
         }
 
@@ -441,8 +465,8 @@ namespace AiDesktopPets
         {
             AnimTime += dt;
             _currentTheme = (AuraTheme)settings.AuraThemeMode;
-            Color catCol = GetCatAuraColor(_currentTheme);
-            Color dragonCol = GetDragonAuraColor(_currentTheme);
+            Color catCol = GetAuraColorFor(Cat.Kind, _currentTheme);
+            Color dragonCol = GetAuraColorFor(Dragon.Kind, _currentTheme);
             Color accentCol = GetThemeAccentColor(_currentTheme);
 
             if (_bannerTimer > 0)
@@ -647,7 +671,7 @@ namespace AiDesktopPets
                                 companionPet.X,
                                 FloorY - companionPet.Elevation - 13.5 * s,
                                 "text",
-                                "加油!",
+                                L10n.T("加油!", "Go!"),
                                 cheerTextCol,
                                 Math.Max(9.5, s * 2.5));
                             EmitTheatreParticle(
@@ -825,13 +849,13 @@ namespace AiDesktopPets
             switch (kind)
             {
                 case SnackKind.Strawberry:
-                    return (_rng.Next(2) == 0) ? "好甜~" : "谢谢贴贴!";
+                    return (_rng.Next(2) == 0) ? L10n.T("好甜~", "Sweet~") : L10n.T("谢谢贴贴!", "Yum ♥");
                 case SnackKind.MilkTea:
-                    return (_rng.Next(2) == 0) ? "超好喝!" : "谢谢贴贴!";
+                    return (_rng.Next(2) == 0) ? L10n.T("超好喝!", "So good!") : L10n.T("谢谢贴贴!", "Yum ♥");
                 case SnackKind.DriedFish:
-                    return (_rng.Next(2) == 0) ? "真香!" : "谢谢贴贴!";
+                    return (_rng.Next(2) == 0) ? L10n.T("真香!", "Tasty!") : L10n.T("谢谢贴贴!", "Yum ♥");
                 default:
-                    string[] all = { "好甜~", "超好喝!", "真香!", "谢谢贴贴!" };
+                    string[] all = { L10n.T("好甜~", "Sweet~"), L10n.T("超好喝!", "So good!"), L10n.T("真香!", "Tasty!") };
                     return all[_rng.Next(all.Length)];
             }
         }
@@ -885,7 +909,7 @@ namespace AiDesktopPets
                     {
                         if (anyBusy)
                         {
-                            EmitTheatreParticle(_guestX, FloorY - 11.5 * s, "text", "加油!", Color.FromRgb(255, 198, 108), Math.Max(9.5, s * 2.5));
+                            EmitTheatreParticle(_guestX, FloorY - 11.5 * s, "text", L10n.T("加油!", "Cheer!"), Color.FromRgb(255, 198, 108), Math.Max(9.5, s * 2.5));
                         }
                         else
                         {
@@ -898,7 +922,7 @@ namespace AiDesktopPets
                     {
                         if (anyBusy)
                         {
-                            EmitTheatreParticle(_guestX, FloorY - 10.5 * s, "text", "在吗?", Color.FromRgb(126, 242, 168), Math.Max(9.5, s * 2.5));
+                            EmitTheatreParticle(_guestX, FloorY - 10.5 * s, "text", L10n.T("在吗?", "Ping?"), Color.FromRgb(126, 242, 168), Math.Max(9.5, s * 2.5));
                         }
                         else
                         {
@@ -1094,8 +1118,8 @@ namespace AiDesktopPets
         {
             double s = settings.PixelScale;
             _currentTheme = (AuraTheme)settings.AuraThemeMode;
-            Color catCol = GetCatAuraColor(_currentTheme);
-            Color dragonCol = GetDragonAuraColor(_currentTheme);
+            Color catCol = GetAuraColorFor(Cat.Kind, _currentTheme);
+            Color dragonCol = GetAuraColorFor(Dragon.Kind, _currentTheme);
             Color accentCol = GetThemeAccentColor(_currentTheme);
             Color musicAccent = GetMusicAccentColor();
 
@@ -1187,8 +1211,12 @@ namespace AiDesktopPets
                 }
             }
 
-            // 8. Floating particles & optional gentle Health/Stretch Banner
+            // 8. Floating particles, optional Mini Pomodoro Countdown & gentle Health/Stretch Banner
             RenderParticles(dc, s);
+            if (settings.EnablePomodoro && settings.HealthRemindMinutes > 0 && PomodoroRemainingSeconds > 0 && !HasActiveBanner)
+            {
+                RenderPomodoroPill(dc, accentCol);
+            }
             if (HasActiveBanner)
             {
                 RenderHealthBanner(dc, accentCol);
@@ -1438,13 +1466,17 @@ namespace AiDesktopPets
             {
                 PixelArt.DrawPurpleCat(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, cape, opacity);
             }
+            else if (pet.Kind == AgentKind.Claude)
+            {
+                PixelArt.DrawOrangeCrab(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, cape, opacity);
+            }
             else
             {
                 bool flameBoost = (pet.Activity == PetActivity.Working || IsDualSynergy || fullDance);
                 PixelArt.DrawWhiteDragon(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, flameBoost, cape, opacity);
             }
 
-            // Draw Wardrobe Accessory over Cat & Dragon unless SynergyTheatre helmet/hat is active!
+            // Draw Wardrobe Accessory over active pet unless SynergyTheatre helmet/hat is active!
             bool wearingTheatreHat = IsDualSynergy &&
                 (Theatre.ActiveScene == SynergyScene.BugBattle ||
                  Theatre.ActiveScene == SynergyScene.RocketBuild ||
@@ -1455,7 +1487,7 @@ namespace AiDesktopPets
                 if (opacity < 0.999) dc.PushOpacity(opacity);
                 PixelArtExtras.DrawAccessory(
                     dc, pet.X, accFootY, s, pet.FacingRight,
-                    pet.Kind == AgentKind.Antigravity,
+                    pet.Kind,
                     (AccessoryStyle)settings.AccessoryMode, AnimTime);
                 if (opacity < 0.999) dc.Pop();
             }
@@ -1538,6 +1570,39 @@ namespace AiDesktopPets
                     PixelArt.DrawPixelIcon(dc, p.X, p.Y, p.Size, p.Kind, p.Color, alpha);
                 }
             }
+        }
+
+        private void RenderPomodoroPill(DrawingContext dc, Color accentCol)
+        {
+            int mm = PomodoroRemainingSeconds / 60;
+            int ss = PomodoroRemainingSeconds % 60;
+            string txt = string.Format("🍅 {0:D2}:{1:D2}", mm, ss);
+            if (_cachedPomoFt == null || _cachedPomoText != txt)
+            {
+                _cachedPomoText = txt;
+                _cachedPomoFt = new FormattedText(
+                    txt,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    PixelTypeface,
+                    10.5,
+                    PixelArt.GetBrush(Color.FromRgb(255, 224, 214)),
+                    1.0);
+            }
+
+            double padX = 6.0;
+            double padY = 2.5;
+            double w = Math.Round(_cachedPomoFt.Width + padX * 2);
+            double h = Math.Round(_cachedPomoFt.Height + padY * 2);
+            double x = Math.Round(StageWidth - w - 6.0);
+            double y = 5.0;
+
+            dc.DrawRoundedRectangle(
+                PixelArt.GetBrush(Color.FromArgb(196, 22, 22, 34)),
+                PixelArt.GetPen(Color.FromArgb(165, 255, 134, 114), 1.0),
+                new Rect(x, y, w, h),
+                6, 6);
+            dc.DrawText(_cachedPomoFt, new Point(Math.Round(x + padX), Math.Round(y + padY)));
         }
 
         private void RenderHealthBanner(DrawingContext dc, Color accentCol)

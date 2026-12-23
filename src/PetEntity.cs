@@ -6,7 +6,8 @@ namespace AiDesktopPets
     public class PetEntity
     {
         public AgentKind Kind { get; private set; }
-        public string DisplayName { get; private set; }
+        public int SlotIndex { get; private set; } // 0 = left slot, 1 = right slot
+        public string DisplayName { get { return L10n.AgentFullName(Kind); } }
 
         // Position in stage coordinates (center X on stage, elevation Y above floor >= 0)
         public double X { get; set; }
@@ -51,18 +52,27 @@ namespace AiDesktopPets
 
         private readonly Random _rng;
 
-        public PetEntity(AgentKind kind, double startX, int seed)
+        public PetEntity(AgentKind kind, double startX, int seed, int slotIndex = 0)
         {
             Kind = kind;
-            DisplayName = (kind == AgentKind.Antigravity) ? "Antigravity 紫猫" : "Codex 白龙";
+            SlotIndex = slotIndex;
             X = startX;
             _wanderTargetX = startX;
-            FacingRight = (kind == AgentKind.Antigravity);
+            FacingRight = (slotIndex == 0);
             ScaleY = 1.0;
             Activity = PetActivity.Idle;
             _rng = new Random(seed);
             _blinkTimer = 2.0 + _rng.NextDouble() * 3.0;
             _wanderPauseTimer = 1.5 + _rng.NextDouble() * 3.0;
+        }
+
+        public void SetKind(AgentKind nextKind)
+        {
+            if (Kind != nextKind)
+            {
+                Kind = nextKind;
+                TriggerSquash(1.16);
+            }
         }
 
         public void SetActivity(PetActivity next, string toolName)
@@ -225,7 +235,7 @@ namespace AiDesktopPets
             {
                 IsLoafing = false;
                 _idleSeconds = 0;
-                double phaseOffset = (Kind == AgentKind.Codex) ? Math.PI : 0.0;
+                double phaseOffset = (SlotIndex == 1) ? Math.PI : 0.0;
                 double beatPos = animTime * 1.96;
                 int beatIdx = (int)Math.Floor(beatPos);
                 DanceTiltDeg = Math.Sin(beatPos * Math.PI + phaseOffset) * 6.5;
@@ -234,7 +244,7 @@ namespace AiDesktopPets
                 {
                     _lastDanceBeat = beatIdx;
                     // Every 4th beat: joyful mini dance hop! Otherwise rhythmic squash bounce!
-                    if ((beatIdx + (Kind == AgentKind.Codex ? 2 : 0)) % 4 == 0)
+                    if ((beatIdx + (SlotIndex == 1 ? 2 : 0)) % 4 == 0)
                     {
                         Jump(112.0);
                     }
@@ -245,14 +255,14 @@ namespace AiDesktopPets
                     // Synchronized cute turn-around every 4 beats!
                     if (beatIdx % 4 == 0)
                     {
-                        FacingRight = ((beatIdx / 4) % 2 == 0) ? (Kind == AgentKind.Antigravity) : (Kind == AgentKind.Codex);
+                        FacingRight = ((beatIdx / 4) % 2 == 0) ? (SlotIndex == 0) : (SlotIndex == 1);
                     }
                 }
             }
             else if (workGroove && !IsStackedOnPartner)
             {
                 double beatPos = animTime * 1.96;
-                double phaseOffset = (Kind == AgentKind.Codex) ? Math.PI : 0.0;
+                double phaseOffset = (SlotIndex == 1) ? Math.PI : 0.0;
                 DanceTiltDeg = Math.Sin(beatPos * Math.PI + phaseOffset) * 2.8;
             }
             else
@@ -287,7 +297,7 @@ namespace AiDesktopPets
                 // Gentle side-step groove inside own lane while dancing!
                 double laneCenter = (laneMinX + laneMaxX) * 0.5;
                 double swayAmp = Math.Min(16.0, (laneMaxX - laneMinX) * 0.35);
-                double phase = (Kind == AgentKind.Codex) ? Math.PI : 0.0;
+                double phase = (SlotIndex == 1) ? Math.PI : 0.0;
                 double desiredX = laneCenter + Math.Sin(animTime * 1.96 * 0.5 * Math.PI + phase) * swayAmp;
                 double diff = desiredX - X;
                 double step = Math.Sign(diff) * Math.Min(Math.Abs(diff), 65.0 * dt);

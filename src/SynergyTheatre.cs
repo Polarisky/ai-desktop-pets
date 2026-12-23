@@ -507,9 +507,9 @@ namespace AiDesktopPets
 
             if (ActiveScene == SynergyScene.BugBattle)
             {
-                // Knight helmets, shields, and swinging pixel swords!
-                PixelArtExtras.DrawKnightGear(dc, cat.X, catFootY, s, cat.FacingRight, true, _catSwingProgress, animTime);
-                PixelArtExtras.DrawKnightGear(dc, dragon.X, dragonFootY, s, dragon.FacingRight, false, _dragonSwingProgress, animTime);
+                // Knight helmets, shields, and swinging pixel swords (themed to each pet's AgentKind)!
+                PixelArtExtras.DrawKnightGear(dc, cat.X, catFootY, s, cat.FacingRight, cat.Kind, _catSwingProgress, animTime);
+                PixelArtExtras.DrawKnightGear(dc, dragon.X, dragonFootY, s, dragon.FacingRight, dragon.Kind, _dragonSwingProgress, animTime);
 
                 // Code-world enemies attacking from left & right!
                 for (int i = 0; i < _enemies.Count; i++)

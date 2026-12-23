@@ -5,9 +5,9 @@ using System.Text;
 namespace AiDesktopPetsHook
 {
     /// <summary>
-    /// Zero-dependency, ultra-fast, fail-open hook notifier for Antigravity and Codex lifecycle hooks.
+    /// Zero-dependency, ultra-fast, fail-open hook notifier for Antigravity, Codex, Claude Code, and generic custom agents.
     /// Avoids loading System.Web.Extensions so cold startup stays minimal (~30-50ms).
-    /// Usage: pet-hook.exe <antigravity|codex> <EventName>
+    /// Usage: pet-hook.exe &lt;antigravity|codex|claude|generic&gt; &lt;EventName&gt; [toolName] [sessionId]
     /// </summary>
     internal static class Program
     {
@@ -17,20 +17,40 @@ namespace AiDesktopPetsHook
         {
             string source = (args.Length >= 1) ? args[0].Trim().ToLowerInvariant() : "unknown";
             string eventName = (args.Length >= 2) ? args[1].Trim() : "Unknown";
+            string cliTool = (args.Length >= 3) ? args[2].Trim() : "";
+            string cliSession = (args.Length >= 4) ? args[3].Trim() : "";
 
             try
             {
-                string stdinText = Console.IsInputRedirected ? Console.In.ReadToEnd() : "";
+                // Non-blocking stdin read with 200ms guard so non-interactive runners with open stdin pipes NEVER hang!
+                string stdinText = "";
+                bool skipStdin = (source == "generic" || source == "custom") && args.Length >= 3;
+                if (!skipStdin && Console.IsInputRedirected)
+                {
+                    string captured = "";
+                    var readerThread = new System.Threading.Thread(() =>
+                    {
+                        try { captured = Console.In.ReadToEnd(); } catch { }
+                    })
+                    { IsBackground = true };
+                    readerThread.Start();
+                    if (readerThread.Join(200))
+                    {
+                        stdinText = captured ?? "";
+                    }
+                }
 
-                string sessionId = ExtractFirst(stdinText, "conversationId", "session_id", "sessionId", "thread_id", "threadId");
+                string sessionId = !string.IsNullOrEmpty(cliSession)
+                    ? cliSession
+                    : ExtractFirst(stdinText, "conversationId", "session_id", "sessionId", "thread_id", "threadId");
                 if (string.IsNullOrEmpty(sessionId)) sessionId = "default";
 
                 string evFromJson = ExtractFirst(stdinText, "hookEventName", "hook_event_name");
                 if (!string.IsNullOrEmpty(evFromJson)) eventName = evFromJson;
 
-                string toolName = ExtractToolName(stdinText);
+                string toolName = !string.IsNullOrEmpty(cliTool) ? cliTool : ExtractToolName(stdinText);
                 string errStr = ExtractFirst(stdinText, "error", "errorMessage");
-                string termReason = ExtractFirst(stdinText, "terminationReason", "termination_reason");
+                string termReason = ExtractFirst(stdinText, "terminationReason", "termination_reason", "notification_type");
                 bool hasError = !string.IsNullOrEmpty(errStr) ||
                                 (!string.IsNullOrEmpty(termReason) && termReason.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) >= 0);
 

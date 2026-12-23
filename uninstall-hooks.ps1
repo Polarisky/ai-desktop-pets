@@ -77,4 +77,43 @@ if (Test-Path $CodexHooksPath) {
     Write-Host "[跳过] 未找到 Codex hooks.json"
 }
 
+# 3. Clean Claude Code settings.json (only removes pet-hook.exe entries; preserves all user settings!)
+$ClaudeSettingsPath = Join-Path $env:USERPROFILE ".claude\settings.json"
+if (Test-Path $ClaudeSettingsPath) {
+    $raw = Get-Content -Path $ClaudeSettingsPath -Raw -Encoding UTF8
+    $parsed = $raw | ConvertFrom-Json
+    $claudeRoot = [ordered]@{}
+    $remainingClaudeHooks = 0
+
+    foreach ($prop in $parsed.PSObject.Properties) {
+        if ($prop.Name -eq "hooks" -and $prop.Value) {
+            $hMap = [ordered]@{}
+            foreach ($evProp in $prop.Value.PSObject.Properties) {
+                $kept = @()
+                foreach ($entry in @($evProp.Value)) {
+                    $isOurs = $false
+                    if ($entry.hooks) {
+                        foreach ($h in @($entry.hooks)) {
+                            if ($h.command -and ($h.command -like "*pet-hook.exe*")) { $isOurs = $true }
+                        }
+                    }
+                    if (-not $isOurs) { $kept += $entry }
+                }
+                if ($kept.Count -gt 0) {
+                    $hMap[$evProp.Name] = $kept
+                    $remainingClaudeHooks++
+                }
+            }
+            if ($remainingClaudeHooks -gt 0) { $claudeRoot["hooks"] = $hMap }
+        } else {
+            $claudeRoot[$prop.Name] = $prop.Value
+        }
+    }
+
+    Write-JsonNoBom $ClaudeSettingsPath $claudeRoot
+    Write-Host "[OK] 已从 Claude Code settings.json 移除桌宠钩子（保留其他配置）"
+} else {
+    Write-Host "[跳过] 未找到 Claude Code settings.json"
+}
+
 Write-Host "卸载完成，桌宠仍可通过只读本地日志继续监听。"

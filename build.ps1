@@ -46,7 +46,7 @@ $HookExe = Join-Path $Bin "pet-hook.exe"
     (Join-Path $Src "HookNotifier.cs")
 if ($LASTEXITCODE -ne 0) { throw "pet-hook.exe 编译失败 (exit $LASTEXITCODE)" }
 
-Write-Host "[2/2] 编译桌面宠物主程序 AiDesktopPets.exe v2.2.1 ..." -ForegroundColor Cyan
+Write-Host "[2/2] 编译桌面宠物主程序 AiDesktopPets.exe v2.3.0 ..." -ForegroundColor Cyan
 $AppExe = Join-Path $Bin "AiDesktopPets.exe"
 $AppArgs = @(
     "/nologo", "/optimize+", "/target:winexe", "/platform:anycpu",
@@ -62,6 +62,7 @@ $AppArgs = @(
     "/r:$Wpf\PresentationCore.dll",
     "/r:$Wpf\PresentationFramework.dll"
 ) + $WinRtRefs + @(
+    (Join-Path $Src "L10n.cs"),
     (Join-Path $Src "PetCommon.cs"),
     (Join-Path $Src "FullscreenDetector.cs"),
     (Join-Path $Src "PixelArt.cs"),
@@ -72,7 +73,9 @@ $AppArgs = @(
     (Join-Path $Src "StateMonitor.cs"),
     (Join-Path $Src "MusicMonitor.cs"),
     (Join-Path $Src "AppPresenceMonitor.cs"),
+    (Join-Path $Src "UpdateChecker.cs"),
     (Join-Path $Src "StatsWindow.cs"),
+    (Join-Path $Src "SettingsWindow.cs"),
     (Join-Path $Src "MainWindow.cs"),
     (Join-Path $Src "Program.cs")
 )

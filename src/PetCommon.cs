@@ -4,10 +4,26 @@ using System.Web.Script.Serialization;
 
 namespace AiDesktopPets
 {
+    public static class AppMeta
+    {
+        public const string Version = "2.3.0";
+        public const string RepoSlug = "Polarisky/ai-desktop-pets";
+        public const string ReleasesUrl = "https://github.com/Polarisky/ai-desktop-pets/releases";
+    }
+
     public enum AgentKind
     {
         Antigravity = 0,
-        Codex = 1
+        Codex = 1,
+        Claude = 2
+    }
+
+    public enum PetCastPreset
+    {
+        AutoSmart = 0,      // Auto-select active duo (Cat+Dragon default; swaps in Claude Crab when Claude Code is active!)
+        CatAndDragon = 1,   // Antigravity Purple Cat + Codex White Dragon
+        CrabAndDragon = 2,  // Claude Orange Crab + Codex White Dragon
+        CatAndCrab = 3      // Antigravity Purple Cat + Claude Orange Crab
     }
 
     public enum PetActivity
@@ -134,10 +150,10 @@ namespace AiDesktopPets
         {
             get
             {
-                string label = string.IsNullOrWhiteSpace(AppName) ? "音乐" : AppName;
+                string label = string.IsNullOrWhiteSpace(AppName) ? L10n.T("音乐", "Music") : AppName;
                 if (!HasSession || string.IsNullOrWhiteSpace(Title))
                 {
-                    return label + " · 点击播放";
+                    return label + " · " + L10n.T("点击播放", "Click to play");
                 }
                 if (string.IsNullOrWhiteSpace(Artist)) return Title.Trim();
                 return Title.Trim() + " - " + Artist.Trim();
@@ -158,9 +174,11 @@ namespace AiDesktopPets
         public string DateKey { get; set; }
         public double AgyWorkSeconds { get; set; }
         public double CodexWorkSeconds { get; set; }
+        public double ClaudeWorkSeconds { get; set; }
         public double DualSynergySeconds { get; set; }
         public int AgyCompletedCount { get; set; }
         public int CodexCompletedCount { get; set; }
+        public int ClaudeCompletedCount { get; set; }
         public int BugsDefeated { get; set; }
         public int RocketsLaunched { get; set; }
         public int HeadPats { get; set; }
@@ -193,9 +211,11 @@ namespace AiDesktopPets
                 DateKey = today;
                 AgyWorkSeconds = 0;
                 CodexWorkSeconds = 0;
+                ClaudeWorkSeconds = 0;
                 DualSynergySeconds = 0;
                 AgyCompletedCount = 0;
                 CodexCompletedCount = 0;
+                ClaudeCompletedCount = 0;
                 BugsDefeated = 0;
                 RocketsLaunched = 0;
                 HeadPats = 0;
@@ -256,6 +276,9 @@ namespace AiDesktopPets
         public int GuestTriggerSeconds { get; set; }    // QQ/WeChat dwell trigger (default 15s, 0 = off)
         public bool AutoHideFullscreen { get; set; }    // Pause & hide during fullscreen games/movies/presentations!
         public int HealthRemindMinutes { get; set; }    // Gentle drink-water/stretch reminder (default 45 min, 0 = off)
+        public bool EnablePomodoro { get; set; }        // Optional mini pixel Pomodoro focus badge (25m / HealthRemindMinutes)
+        public int LanguageMode { get; set; }           // AppLanguage: Auto=0, ZhCn=1, EnUs=2
+        public int CastMode { get; set; }               // PetCastPreset: AutoSmart=0, Cat+Dragon=1, Crab+Dragon=2, Cat+Crab=3
         public int AnchorMode { get; set; }             // DockAnchor
         public double CustomLeft { get; set; }
         public double CustomTop { get; set; }
@@ -280,6 +303,9 @@ namespace AiDesktopPets
             GuestTriggerSeconds = 15;
             AutoHideFullscreen = true;
             HealthRemindMinutes = 45;
+            EnablePomodoro = false;
+            LanguageMode = (int)AppLanguage.Auto;
+            CastMode = (int)PetCastPreset.AutoSmart;
             AnchorMode = (int)DockAnchor.BottomRight;
             CustomLeft = double.NaN;
             CustomTop = double.NaN;
@@ -332,6 +358,8 @@ namespace AiDesktopPets
                         if (loaded.HealthRemindMinutes < 0 || loaded.HealthRemindMinutes > 240) loaded.HealthRemindMinutes = 45;
                         if (loaded.AccessoryMode < 0 || loaded.AccessoryMode > 4) loaded.AccessoryMode = 0;
                         if (loaded.AuraThemeMode < 0 || loaded.AuraThemeMode > 1) loaded.AuraThemeMode = 0;
+                        if (loaded.LanguageMode < 0 || loaded.LanguageMode > 2) loaded.LanguageMode = 0;
+                        if (loaded.CastMode < 0 || loaded.CastMode > 3) loaded.CastMode = 0;
                         // Backfill SoloCompanionMode=true for settings files saved before v2.2
                         if (json.IndexOf("\"SoloCompanionMode\"", StringComparison.Ordinal) < 0) loaded.SoloCompanionMode = true;
                         return loaded;

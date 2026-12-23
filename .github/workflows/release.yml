@@ -16,27 +16,55 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build and package portable zip
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File .\package.ps1
 
-      - name: Verify compiled binaries
+      - name: Verify compiled binaries, hooks & headless render
         shell: pwsh
         run: |
           $exe = Get-Item .\bin\AiDesktopPets.exe
           $hook = Get-Item .\bin\pet-hook.exe
           Write-Host "Built AiDesktopPets.exe ($($exe.Length) bytes) & pet-hook.exe ($($hook.Length) bytes)"
-          $out = '{"conversationId":"ci","toolCall":{"name":"edit_file"}}' | & $hook.FullName antigravity PreToolUse
-          if ($LASTEXITCODE -ne 0 -or $out -ne '{"decision":"allow"}') {
-            throw "pet-hook.exe smoke test failed: exit=$LASTEXITCODE out=$out"
+
+          # 1. Verify Antigravity, Codex, Claude & Generic CLI hooks
+          $out1 = '{"conversationId":"ci","toolCall":{"name":"edit_file"}}' | & $hook.FullName antigravity PreToolUse
+          if ($LASTEXITCODE -ne 0 -or $out1 -ne '{"decision":"allow"}') {
+            throw "antigravity hook smoke test failed: exit=$LASTEXITCODE out=$out1"
           }
-          Write-Host "Hook smoke test passed: $out"
+          $out2 = '{"session_id":"ci-codex"}' | & $hook.FullName codex PreToolUse
+          if ($LASTEXITCODE -ne 0 -or $out2 -ne '{}') {
+            throw "codex hook smoke test failed: exit=$LASTEXITCODE out=$out2"
+          }
+          $out3 = '{"session_id":"ci-claude","tool_name":"Bash"}' | & $hook.FullName claude PreToolUse
+          if ($LASTEXITCODE -ne 0 -or $out3 -ne '{}') {
+            throw "claude hook smoke test failed: exit=$LASTEXITCODE out=$out3"
+          }
+          $out4 = & $hook.FullName generic Working "ci_test"
+          if ($LASTEXITCODE -ne 0 -or $out4 -ne '{}') {
+            throw "generic hook smoke test failed: exit=$LASTEXITCODE out=$out4"
+          }
+          Write-Host "All 4 hook protocols passed!"
+
+          # 2. Verify headless WPF SoftwareOnly preview render & state monitor self-test
+          $tmpPng = Join-Path $env:TEMP "ci_preview.png"
+          $tmpState = Join-Path $env:TEMP "ci_state.txt"
+          Start-Process -FilePath $exe.FullName -ArgumentList "--render-preview", $tmpPng -Wait
+          if (-not (Test-Path $tmpPng) -or (Get-Item $tmpPng).Length -lt 10000) {
+            throw "Headless preview render verification failed!"
+          }
+          Start-Process -FilePath $exe.FullName -ArgumentList "--check-state", $tmpState -Wait
+          if (-not (Test-Path $tmpState)) {
+            throw "Headless state monitor self-test failed!"
+          }
+          Write-Host "Headless preview ($((Get-Item $tmpPng).Length) bytes) & state check passed:"
+          Get-Content $tmpState
 
       - name: Upload portable artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AI-Desktop-Pets-Portable
           path: release/*.zip
@@ -61,7 +89,7 @@ jobs:
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |

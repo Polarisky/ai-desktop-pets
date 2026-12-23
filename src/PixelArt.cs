@@ -58,6 +58,16 @@ namespace AiDesktopPets
         private static readonly Color FlameMid        = Color.FromRgb(255, 168, 66);  // #FFA842 warm orange
         private static readonly Color FlameTip        = Color.FromRgb(255, 108, 64);  // #FF6C40 ember tip
 
+        // --- Claude Orange Crab Palette (Warm Terracotta-Coral Pixel Mascot) ---
+        private static readonly Color CrabMain        = Color.FromRgb(234, 122, 84);  // #EA7A54 signature warm coral
+        private static readonly Color CrabHighlight   = Color.FromRgb(248, 164, 126); // #FAA47E sunlit shell rim
+        private static readonly Color CrabRowShade    = Color.FromRgb(208, 98, 64);   // #D06240 brick shade
+        private static readonly Color CrabShadow      = Color.FromRgb(176, 74, 46);   // #B04A2E deep coral pincer/under
+        private static readonly Color CrabClawTip     = Color.FromRgb(255, 190, 146); // #FFBE92 bright pincer glint
+        private static readonly Color CrabEye         = Color.FromRgb(38, 22, 22);    // #261616 dark obsidian eye
+        private static readonly Color CrabEyeGlint    = Color.FromRgb(255, 232, 162); // warm golden working glint
+        private static readonly Color CrabBlush       = Color.FromRgb(255, 166, 186); // rosy cheek blush
+
         // --- Mini Laptop / Keyboard Prop Palette ---
         private static readonly Color LaptopShell  = Color.FromRgb(66, 72, 94);
         private static readonly Color LaptopScreen = Color.FromRgb(118, 228, 255);
@@ -420,6 +430,131 @@ namespace AiDesktopPets
             if (pose != PetPose.Loaf)
             {
                 DrawLegs(dc, originX, originY, scale, flipX, W, pose, DragonMain, DragonPaw, opacity);
+            }
+        }
+
+        /// <summary>
+        /// Draws the Claude Orange Crab (16 logical px wide x 11 logical px tall, body anchored at cols 1..12, rows 2..8
+        /// so all accessories, helmets, and synergy theatre props align pixel-perfectly!).
+        /// Features twin raised animated snipping pincers and cute scuttling crab legs!
+        /// </summary>
+        public static void DrawOrangeCrab(
+            DrawingContext dc,
+            double originX,
+            double originY,
+            double scale,
+            bool facingRight,
+            PetPose pose,
+            EyeExpression eyes,
+            double animTime,
+            bool showBlush,
+            bool showRainbowCape,
+            double opacity = 1.0)
+        {
+            const int W = 16;
+            bool flipX = facingRight;
+            int bodyYShift = (pose == PetPose.Loaf) ? 2 : 0;
+
+            // Optional Rainbow Aurora Cape fluttering behind when stacked
+            if (showRainbowCape)
+            {
+                Color[] aurora =
+                {
+                    Color.FromRgb(255, 152, 118),
+                    Color.FromRgb(255, 214, 126),
+                    Color.FromRgb(138, 245, 190),
+                    Color.FromRgb(110, 212, 255),
+                    Color.FromRgb(198, 146, 255)
+                };
+                int wave = (int)Math.Floor(animTime * 8.0);
+                for (int r = 0; r < 5; r++)
+                {
+                    int sway = ((wave + r) % 2 == 0) ? 0 : 1;
+                    Color cc = aurora[(r + (wave / 2)) % aurora.Length];
+                    DrawPx(dc, originX, originY, 13 + sway, 3 + r + bodyYShift, scale, flipX, W, cc, opacity * 0.88);
+                }
+            }
+
+            // Cute crab top shell nubs / mini antennae crests (cols 2 & 11, row 1 — leaves center clear for crown/bow/sprout!)
+            DrawPx(dc, originX, originY, 2, 1 + bodyYShift, scale, flipX, W, CrabHighlight, opacity);
+            DrawPx(dc, originX, originY, 11, 1 + bodyYShift, scale, flipX, W, CrabHighlight, opacity);
+            DrawPx(dc, originX, originY, 3, 1 + bodyYShift, scale, flipX, W, CrabMain, opacity);
+            DrawPx(dc, originX, originY, 10, 1 + bodyYShift, scale, flipX, W, CrabMain, opacity);
+
+            // Main rounded-blocky terracotta crab carapace (12px wide x 7px tall, cols 1..12, rows 2..8)
+            for (int row = 2; row <= 8; row++)
+            {
+                Color rowColor = (row == 2) ? CrabHighlight : CrabMain;
+                if (row == 8) rowColor = CrabRowShade;
+                DrawHorizontalBlock(dc, originX, originY, 1, row + bodyYShift, 12, scale, flipX, W, rowColor, CrabShadow, opacity);
+            }
+            // Top rim highlight sheen
+            DrawHorizontalBlock(dc, originX, originY, 3, 2 + bodyYShift, 8, scale, flipX, W, CrabHighlight, CrabMain, opacity * 0.6);
+
+            // Snapping Pixel Pincer Claws on BOTH sides (col 0 on front flank; cols 13..15 on rear flank)!
+            bool fastSnip = (pose == PetPose.WorkA || pose == PetPose.WorkB || pose == PetPose.Jump);
+            bool snipOpen = fastSnip
+                ? (((int)Math.Floor(animTime * 11.0)) % 2 == 0)
+                : (Math.Sin(animTime * 2.8) > 0.35);
+
+            if (pose == PetPose.Loaf)
+            {
+                // Claws tucked cozily beside carapace while sleeping
+                DrawPx(dc, originX, originY, 0, 6 + bodyYShift, scale, flipX, W, CrabRowShade, opacity);
+                DrawPx(dc, originX, originY, 0, 7 + bodyYShift, scale, flipX, W, CrabShadow, opacity);
+                DrawPx(dc, originX, originY, 13, 6 + bodyYShift, scale, flipX, W, CrabRowShade, opacity);
+                DrawPx(dc, originX, originY, 13, 7 + bodyYShift, scale, flipX, W, CrabShadow, opacity);
+            }
+            else
+            {
+                int lift = (pose == PetPose.WorkA || pose == PetPose.Jump) ? -1 : 0;
+
+                // Front raised claw (col 0, rows 2..5)
+                DrawPx(dc, originX, originY, 0, 5 + bodyYShift + lift, scale, flipX, W, CrabShadow, opacity);
+                DrawPx(dc, originX, originY, 0, 4 + bodyYShift + lift, scale, flipX, W, CrabMain, opacity);
+                DrawPx(dc, originX, originY, 0, 3 + bodyYShift + lift, scale, flipX, W, CrabClawTip, opacity);
+                if (snipOpen)
+                {
+                    DrawPx(dc, originX, originY, 0, 1 + bodyYShift + lift, scale, flipX, W, CrabHighlight, opacity);
+                }
+                else
+                {
+                    DrawPx(dc, originX, originY, 0, 2 + bodyYShift + lift, scale, flipX, W, CrabHighlight, opacity);
+                }
+
+                // Rear raised pincer claw (cols 13..15, classic wide C-pincer!)
+                DrawPx(dc, originX, originY, 13, 5 + bodyYShift + lift, scale, flipX, W, CrabShadow, opacity);
+                DrawPx(dc, originX, originY, 14, 5 + bodyYShift + lift, scale, flipX, W, CrabMain, opacity);
+                DrawPx(dc, originX, originY, 14, 4 + bodyYShift + lift, scale, flipX, W, CrabMain, opacity);
+                DrawPx(dc, originX, originY, 15, 4 + bodyYShift + lift, scale, flipX, W, CrabClawTip, opacity);
+                if (snipOpen)
+                {
+                    // Open snapping pincer V-shape!
+                    DrawPx(dc, originX, originY, 14, 2 + bodyYShift + lift, scale, flipX, W, CrabHighlight, opacity);
+                    DrawPx(dc, originX, originY, 15, 3 + bodyYShift + lift, scale, flipX, W, CrabHighlight, opacity);
+                }
+                else
+                {
+                    // Closed crisp claw!
+                    DrawPx(dc, originX, originY, 14, 3 + bodyYShift + lift, scale, flipX, W, CrabHighlight, opacity);
+                    DrawPx(dc, originX, originY, 15, 3 + bodyYShift + lift, scale, flipX, W, CrabClawTip, opacity);
+                }
+            }
+
+            // Eyes (cols 3 and 10, rows 4..5)
+            DrawEyes(dc, originX, originY, 3, 10, 4 + bodyYShift, scale, flipX, W, eyes, CrabEye, CrabEyeGlint, opacity);
+
+            // Blush
+            if (showBlush)
+            {
+                DrawPx(dc, originX, originY, 2, 6 + bodyYShift, scale, flipX, W, CrabBlush, opacity * 0.85);
+                DrawPx(dc, originX, originY, 11, 6 + bodyYShift, scale, flipX, W, CrabBlush, opacity * 0.85);
+            }
+
+            // Scuttling stubby crab legs (hidden in Loaf mode)
+            if (pose != PetPose.Loaf)
+            {
+                DrawLegs(dc, originX, originY, scale, flipX, W, pose, CrabRowShade, CrabShadow, opacity);
             }
         }
 
