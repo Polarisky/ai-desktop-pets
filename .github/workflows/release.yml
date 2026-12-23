@@ -1,0 +1,68 @@
+name: Build & Release Portable Package
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and package portable zip
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\package.ps1
+
+      - name: Verify compiled binaries
+        shell: pwsh
+        run: |
+          $exe = Get-Item .\bin\AiDesktopPets.exe
+          $hook = Get-Item .\bin\pet-hook.exe
+          Write-Host "Built AiDesktopPets.exe ($($exe.Length) bytes) & pet-hook.exe ($($hook.Length) bytes)"
+          $out = '{"conversationId":"ci","toolCall":{"name":"edit_file"}}' | & $hook.FullName antigravity PreToolUse
+          if ($LASTEXITCODE -ne 0 -or $out -ne '{"decision":"allow"}') {
+            throw "pet-hook.exe smoke test failed: exit=$LASTEXITCODE out=$out"
+          }
+          Write-Host "Hook smoke test passed: $out"
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Desktop-Pets-Portable
+          path: release/*.zip
+          if-no-files-found: error
+
+      # ------------------------------------------------------------------
+      # Optional SignPath Foundation Code Signing (enable after approval):
+      # Add SIGNPATH_API_TOKEN & SIGNPATH_ORG_ID to GitHub Repository Secrets,
+      # then uncomment this step to automatically sign Windows releases!
+      # ------------------------------------------------------------------
+      # - name: Sign portable release via SignPath Foundation
+      #   if: startsWith(github.ref, 'refs/tags/v')
+      #   uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+      #     organization-id: '${{ secrets.SIGNPATH_ORG_ID }}'
+      #     project-slug: 'ai-desktop-pets'
+      #     signing-policy-slug: 'release-signing'
+      #     github-artifact-id: '${{ steps.upload.outputs.artifact-id }}'
+      #     wait-for-completion: true
+      #     output-artifact-directory: 'release/signed'
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/*.zip

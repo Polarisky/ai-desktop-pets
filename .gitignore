@@ -1,0 +1,15 @@
+# Build outputs & packaged archives
+bin/
+release/
+obj/
+
+# Local IDE / editor / OS junk
+.vs/
+.vscode/
+*.user
+*.suo
+*.tmp
+*.log
+*.bak-*
+Thumbs.db
+desktop.ini
