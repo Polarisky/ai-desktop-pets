@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Version = "v2.2"
+$Version = "v2.2.1"
 $PkgName = "AI-Desktop-Pets-$Version-Portable"
 $ReleaseRoot = Join-Path $Root "release"
 $StageDir = Join-Path $ReleaseRoot $PkgName

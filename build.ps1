@@ -46,7 +46,7 @@ $HookExe = Join-Path $Bin "pet-hook.exe"
     (Join-Path $Src "HookNotifier.cs")
 if ($LASTEXITCODE -ne 0) { throw "pet-hook.exe 编译失败 (exit $LASTEXITCODE)" }
 
-Write-Host "[2/2] 编译桌面宠物主程序 AiDesktopPets.exe v2.2 ..." -ForegroundColor Cyan
+Write-Host "[2/2] 编译桌面宠物主程序 AiDesktopPets.exe v2.2.1 ..." -ForegroundColor Cyan
 $AppExe = Join-Path $Bin "AiDesktopPets.exe"
 $AppArgs = @(
     "/nologo", "/optimize+", "/target:winexe", "/platform:anycpu",

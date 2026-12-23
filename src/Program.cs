@@ -37,6 +37,24 @@ namespace AiDesktopPets
                 return 0;
             }
 
+            // Headless state monitor self-test (verifies real-time Antigravity & Codex detection!)
+            if (args != null && args.Length >= 2 && string.Equals(args[0], "--check-state", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var sm = new StateMonitor(0))
+                {
+                    sm.Start();
+                    Thread.Sleep(1800);
+                    AgentSnapshot agy, codex;
+                    sm.GetSnapshots(out agy, out codex);
+                    System.IO.File.WriteAllText(args[1],
+                        string.Format("AGY: Activity={0} Proc={1} Ch={2} Last={3}\nCODEX: Activity={4} Proc={5} Ch={6} Last={7}",
+                            agy.Activity, agy.ProcessRunning, agy.Channel, agy.LastEventLabel,
+                            codex.Activity, codex.ProcessRunning, codex.Channel, codex.LastEventLabel),
+                        System.Text.Encoding.UTF8);
+                }
+                return 0;
+            }
+
             bool createdNew;
             using (var mutex = new Mutex(true, @"Local\AiDesktopPets_SingleInstance_v1", out createdNew))
             {

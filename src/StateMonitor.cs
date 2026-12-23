@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -51,6 +50,9 @@ namespace AiDesktopPets
         private readonly ConcurrentQueue<string> _dirtyAgyFiles = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<string> _dirtyCodexFiles = new ConcurrentQueue<string>();
         private readonly Dictionary<string, long> _fileLastLen = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _lockUuidCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _scannedCodexSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly byte[] _tailBuf = new byte[65536];
 
         private UdpClient _udp;
         private Thread _udpThread;
@@ -70,6 +72,9 @@ namespace AiDesktopPets
 
         private readonly string _agyBrainRoot;
         private readonly string _codexSessionsRoot;
+        private readonly string _codexLocksRoot;
+        private readonly List<string> _extraCodexPaths = new List<string>();
+        private DateTime _lastLockResolveUtc = DateTime.MinValue;
 
         public StateMonitor(int udpPort)
         {
@@ -77,6 +82,7 @@ namespace AiDesktopPets
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             _agyBrainRoot = Path.Combine(home, ".gemini", "antigravity", "brain");
             _codexSessionsRoot = Path.Combine(home, ".codex", "sessions");
+            _codexLocksRoot = Path.Combine(home, ".codex", "thread-writer-locks");
             DemoMode = DemoOverrideMode.Live;
         }
 
@@ -281,8 +287,6 @@ namespace AiDesktopPets
             }
         }
 
-        private readonly JavaScriptSerializer _pollSerializer = new JavaScriptSerializer();
-
         private void PollLoop()
         {
             while (_running)
@@ -298,8 +302,9 @@ namespace AiDesktopPets
                         RefreshProcesses();
                     }
 
-                    // 2. Periodic lightweight tail check & lazy watcher attachment (supports fresh installs!)
-                    if ((now - _lastInitialScanUtc).TotalSeconds >= 6.0)
+                    // 2. Fast active log tail poll every 1.2s (reads true kernel FileStream.Length + JSON timestamps,
+                    //    completely immune to Windows NTFS caching stale LastWriteTimeUtc on open write handles!)
+                    if ((now - _lastInitialScanUtc).TotalSeconds >= 1.2)
                     {
                         _lastInitialScanUtc = now;
                         if (_agyWatcher == null || _codexWatcher == null) StartFileWatchers();
@@ -400,7 +405,7 @@ namespace AiDesktopPets
 
         private void ScanRecentActiveLogs(DateTime nowUtc)
         {
-            // Antigravity: inspect only brain dirs modified in the last 90 seconds
+            // Antigravity: inspect recently created/updated brain transcripts (check true FileStream length!)
             try
             {
                 if (Directory.Exists(_agyBrainRoot))
@@ -409,14 +414,14 @@ namespace AiDesktopPets
                     {
                         try
                         {
+                            // Skip obviously ancient brain dirs (> 24h untouched dir metadata) to stay ultra-fast
+                            var di = new DirectoryInfo(dir);
+                            if ((nowUtc - di.LastWriteTimeUtc).TotalHours > 24.0) continue;
+
                             string tp = Path.Combine(dir, ".system_generated", "logs", "transcript.jsonl");
                             if (File.Exists(tp))
                             {
-                                var fi = new FileInfo(tp);
-                                if ((nowUtc - fi.LastWriteTimeUtc).TotalSeconds <= 90)
-                                {
-                                    ProcessAgyTranscript(tp, fi, nowUtc);
-                                }
+                                ProcessAgyTranscript(tp, nowUtc);
                             }
                         }
                         catch { }
@@ -425,11 +430,18 @@ namespace AiDesktopPets
             }
             catch { }
 
-            // Codex: inspect rollout files in today's & yesterday's folder (plus any recently active dir)
+            // Codex: inspect ALL rollout files in today's & yesterday's folders + any locked older resumed threads!
             try
             {
                 if (Directory.Exists(_codexSessionsRoot))
                 {
+                    if ((nowUtc - _lastLockResolveUtc).TotalSeconds >= 20.0)
+                    {
+                        _lastLockResolveUtc = nowUtc;
+                        RefreshLockedOlderCodexRollouts();
+                    }
+
+                    _scannedCodexSet.Clear();
                     var checkDates = new[] { DateTime.Now, DateTime.Now.AddDays(-1) };
                     foreach (var d in checkDates)
                     {
@@ -437,17 +449,60 @@ namespace AiDesktopPets
                         if (!Directory.Exists(dayDir)) continue;
                         foreach (string fp in Directory.GetFiles(dayDir, "rollout-*.jsonl"))
                         {
-                            try
-                            {
-                                var fi = new FileInfo(fp);
-                                if ((nowUtc - fi.LastWriteTimeUtc).TotalSeconds <= 90)
-                                {
-                                    ProcessCodexRollout(fp, fi, nowUtc);
-                                }
-                            }
-                            catch { }
+                            _scannedCodexSet.Add(fp);
+                            try { ProcessCodexRollout(fp, nowUtc); } catch { }
                         }
                     }
+
+                    for (int i = 0; i < _extraCodexPaths.Count; i++)
+                    {
+                        try
+                        {
+                            string fp = _extraCodexPaths[i];
+                            if (!_scannedCodexSet.Contains(fp) && File.Exists(fp)) ProcessCodexRollout(fp, nowUtc);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void RefreshLockedOlderCodexRollouts()
+        {
+            _extraCodexPaths.Clear();
+            try
+            {
+                if (!Directory.Exists(_codexLocksRoot) || !Directory.Exists(_codexSessionsRoot)) return;
+                if (_lockUuidCache.Count > 64) _lockUuidCache.Clear();
+
+                string[] lockFiles = Directory.GetFiles(_codexLocksRoot, "*.lock");
+                for (int i = 0; i < lockFiles.Length; i++)
+                {
+                    string uuid = Path.GetFileNameWithoutExtension(lockFiles[i]);
+                    if (string.IsNullOrEmpty(uuid) || uuid.StartsWith(".")) continue;
+
+                    string cachedPath;
+                    if (_lockUuidCache.TryGetValue(uuid, out cachedPath))
+                    {
+                        if (!string.IsNullOrEmpty(cachedPath) && !_extraCodexPaths.Contains(cachedPath))
+                        {
+                            _extraCodexPaths.Add(cachedPath);
+                        }
+                        continue;
+                    }
+
+                    try
+                    {
+                        string[] matches = Directory.GetFiles(_codexSessionsRoot, "rollout-*" + uuid + ".jsonl", SearchOption.AllDirectories);
+                        string resolved = (matches.Length > 0) ? matches[0] : "";
+                        _lockUuidCache[uuid] = resolved;
+                        if (!string.IsNullOrEmpty(resolved) && !_extraCodexPaths.Contains(resolved))
+                        {
+                            _extraCodexPaths.Add(resolved);
+                        }
+                    }
+                    catch { }
                 }
             }
             catch { }
@@ -465,8 +520,7 @@ namespace AiDesktopPets
                 try
                 {
                     if (!File.Exists(p)) continue;
-                    var fi = new FileInfo(p);
-                    ProcessAgyTranscript(p, fi, nowUtc);
+                    ProcessAgyTranscript(p, nowUtc);
                 }
                 catch { }
             }
@@ -484,136 +538,229 @@ namespace AiDesktopPets
                 try
                 {
                     if (!File.Exists(p)) continue;
-                    var fi = new FileInfo(p);
-                    ProcessCodexRollout(p, fi, nowUtc);
+                    ProcessCodexRollout(p, nowUtc);
                 }
                 catch { }
             }
         }
 
-        private void ProcessAgyTranscript(string path, FileInfo fi, DateTime nowUtc)
+        private void ProcessAgyTranscript(string path, DateTime nowUtc)
         {
-            long prevLen;
-            if (_fileLastLen.TryGetValue(path, out prevLen) && prevLen == fi.Length)
-            {
-                return; // Unchanged
-            }
-            _fileLastLen[path] = fi.Length;
+            long trueLen;
+            bool grewLive;
+            string tail = ReadTailIfChanged(path, 32768, out trueLen, out grewLive);
+            if (tail == null) return;
 
-            // Extract conversationId from ...brain\<convId>\.system_generated\logs\transcript.jsonl
             string convId = ExtractAgyConversationId(path);
-            double ageSec = (nowUtc - fi.LastWriteTimeUtc).TotalSeconds;
-            if (ageSec > 75) return;
-
-            string tail = ReadTailText(path, 12288);
-            if (string.IsNullOrEmpty(tail)) return;
-
             string[] lines = tail.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            bool matchedLine = false;
             for (int i = lines.Length - 1; i >= 0; i--)
             {
                 string line = lines[i].Trim();
                 if (!line.StartsWith("{")) continue;
-                try
+
+                string stepType = ExtractJsonStr(line, "type");
+                if (string.IsNullOrEmpty(stepType)) continue;
+                matchedLine = true;
+                string status = ExtractJsonStr(line, "status");
+                string createdAt = ExtractJsonStr(line, "created_at");
+
+                DateTime evTime;
+                double ageSec;
+                if (TryParseIsoUtc(createdAt, out evTime))
                 {
-                    var obj = _pollSerializer.DeserializeObject(line) as Dictionary<string, object>;
-                    if (obj == null) continue;
-
-                    string stepType = GetStr(obj, "type");
-                    string status = GetStr(obj, "status");
-                    object tcObj;
-                    bool hasToolCalls = obj.TryGetValue("tool_calls", out tcObj) && tcObj is object[] && ((object[])tcObj).Length > 0;
-
-                    PetActivity inferred;
-                    if (stepType == "PLANNER_RESPONSE" && status == "DONE" && !hasToolCalls)
-                    {
-                        inferred = (ageSec < 4.0) ? PetActivity.Completed : PetActivity.Idle;
-                    }
-                    else if (hasToolCalls || stepType == "GENERIC")
-                    {
-                        inferred = (ageSec < 30.0) ? PetActivity.Working : PetActivity.Idle;
-                    }
-                    else
-                    {
-                        inferred = (ageSec < 30.0) ? PetActivity.Thinking : PetActivity.Idle;
-                    }
-
-                    ApplyLogInference(_agySessions, convId, inferred, stepType, nowUtc);
-                    break;
+                    ageSec = (nowUtc - evTime).TotalSeconds;
                 }
-                catch { }
+                else
+                {
+                    ageSec = (nowUtc - File.GetLastWriteTimeUtc(path)).TotalSeconds;
+                }
+                if (ageSec > 120.0) return;
+
+                bool hasToolCalls = line.IndexOf("\"tool_calls\":[{", StringComparison.Ordinal) >= 0 ||
+                                    line.IndexOf("\"tool_calls\": [{", StringComparison.Ordinal) >= 0;
+
+                PetActivity inferred;
+                if (stepType == "PLANNER_RESPONSE" && status == "DONE" && !hasToolCalls)
+                {
+                    inferred = (ageSec < 5.0) ? PetActivity.Completed : PetActivity.Idle;
+                }
+                else if (hasToolCalls || stepType == "GENERIC")
+                {
+                    inferred = (ageSec < 90.0) ? PetActivity.Working : PetActivity.Idle;
+                }
+                else
+                {
+                    inferred = (ageSec < 90.0) ? PetActivity.Thinking : PetActivity.Idle;
+                }
+
+                ApplyLogInference(_agySessions, convId, inferred, stepType, nowUtc);
+                break;
+            }
+
+            if (!matchedLine && grewLive)
+            {
+                ApplyLogInference(_agySessions, convId, PetActivity.Working, "log:large_step", nowUtc);
             }
         }
 
-        private void ProcessCodexRollout(string path, FileInfo fi, DateTime nowUtc)
+        private void ProcessCodexRollout(string path, DateTime nowUtc)
         {
-            long prevLen;
-            if (_fileLastLen.TryGetValue(path, out prevLen) && prevLen == fi.Length)
-            {
-                return;
-            }
-            _fileLastLen[path] = fi.Length;
-
-            double ageSec = (nowUtc - fi.LastWriteTimeUtc).TotalSeconds;
-            if (ageSec > 75) return;
+            long trueLen;
+            bool grewLive;
+            // Read true live kernel FileStream.Length and up to 64KB tail (immune to stale NTFS LastWriteTimeUtc!)
+            string tail = ReadTailIfChanged(path, 65536, out trueLen, out grewLive);
+            if (tail == null) return;
 
             string sessionId = Path.GetFileNameWithoutExtension(path);
-            string tail = ReadTailText(path, 16384);
-            if (string.IsNullOrEmpty(tail)) return;
-
             string[] lines = tail.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            bool matchedLine = false;
 
-            // Walk backwards to find the last meaningful turn event (skipping passive metadata/compaction)
+            // Walk backwards using fast zero-crash JSON field extractor (immune to duplicate-key/large-line PARSE_ERR!)
             for (int i = lines.Length - 1; i >= 0; i--)
             {
                 string line = lines[i].Trim();
                 if (!line.StartsWith("{")) continue;
-                try
+
+                string evType = ExtractJsonStr(line, "type");
+                if (string.IsNullOrEmpty(evType)) continue;
+
+                string pType = ExtractPayloadType(line);
+
+                // Ignore passive background metadata/compaction events so they never trigger false positives
+                if (evType == "session_meta" || evType == "turn_context" || evType == "world_state" ||
+                    pType == "compaction" || pType == "thread_settings_applied")
                 {
-                    var obj = _pollSerializer.DeserializeObject(line) as Dictionary<string, object>;
-                    if (obj == null) continue;
-
-                    string evType = GetStr(obj, "type");
-                    string pType = "";
-                    object payloadObj;
-                    if (obj.TryGetValue("payload", out payloadObj) && payloadObj is Dictionary<string, object>)
-                    {
-                        pType = GetStr((Dictionary<string, object>)payloadObj, "type");
-                    }
-
-                    // Ignore background metadata/compaction events so they never cause false positives
-                    if (evType == "session_meta" || evType == "turn_context" || evType == "world_state" ||
-                        pType == "compaction" || pType == "thread_settings_applied")
-                    {
-                        continue;
-                    }
-
-                    PetActivity inferred;
-                    if (evType == "event_msg" && (pType == "task_complete" || pType == "turn_aborted"))
-                    {
-                        inferred = (ageSec < 4.0) ? PetActivity.Completed : PetActivity.Idle;
-                    }
-                    else if (evType == "response_item" &&
-                             (pType == "custom_tool_call" || pType == "function_call" ||
-                              pType == "custom_tool_call_output" || pType == "function_call_output"))
-                    {
-                        inferred = (ageSec < 35.0) ? PetActivity.Working : PetActivity.Idle;
-                    }
-                    else if ((evType == "event_msg" && pType == "task_started") ||
-                             (evType == "response_item" && pType == "reasoning"))
-                    {
-                        inferred = (ageSec < 35.0) ? PetActivity.Thinking : PetActivity.Idle;
-                    }
-                    else
-                    {
-                        // Other active stream events (item_completed, raw_response_completed, token_count, message)
-                        inferred = (ageSec < 22.0) ? PetActivity.Working : PetActivity.Idle;
-                    }
-
-                    ApplyLogInference(_codexSessions, sessionId, inferred, evType + ":" + pType, nowUtc);
-                    break;
+                    continue;
                 }
-                catch { }
+
+                matchedLine = true;
+
+                // Use the REAL JSON event timestamp inside the line (never rely on stale NTFS LastWriteTimeUtc!)
+                string tsStr = ExtractJsonStr(line, "timestamp");
+                DateTime evTime;
+                double ageSec;
+                if (TryParseIsoUtc(tsStr, out evTime))
+                {
+                    ageSec = (nowUtc - evTime).TotalSeconds;
+                }
+                else
+                {
+                    ageSec = (nowUtc - File.GetLastWriteTimeUtc(path)).TotalSeconds;
+                }
+
+                if (ageSec > 130.0) return;
+
+                PetActivity inferred;
+                if (evType == "event_msg" && (pType == "task_complete" || pType == "turn_aborted"))
+                {
+                    inferred = (ageSec < 5.0) ? PetActivity.Completed : PetActivity.Idle;
+                }
+                else if (evType == "response_item" &&
+                         (pType == "custom_tool_call" || pType == "function_call" ||
+                          pType == "custom_tool_call_output" || pType == "function_call_output"))
+                {
+                    inferred = (ageSec < 110.0) ? PetActivity.Working : PetActivity.Idle;
+                }
+                else if ((evType == "event_msg" && pType == "task_started") ||
+                         (evType == "response_item" && pType == "reasoning"))
+                {
+                    inferred = (ageSec < 110.0) ? PetActivity.Thinking : PetActivity.Idle;
+                }
+                else
+                {
+                    // Other active streaming events (item_completed, raw_response_completed, token_count, token_usage_record, message)
+                    inferred = (ageSec < 95.0) ? PetActivity.Working : PetActivity.Idle;
+                }
+
+                ApplyLogInference(_codexSessions, sessionId, inferred, evType + ":" + pType, nowUtc);
+                break;
             }
+
+            // If Codex just appended a single >64KB JSON line (e.g. large tool output), live byte growth proves active work!
+            if (!matchedLine && grewLive)
+            {
+                ApplyLogInference(_codexSessions, sessionId, PetActivity.Working, "log:large_output", nowUtc);
+            }
+        }
+
+        private string ReadTailIfChanged(string path, int maxBytes, out long trueLen, out bool grewLive)
+        {
+            trueLen = 0;
+            grewLive = false;
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    trueLen = fs.Length;
+                    if (trueLen == 0) return null;
+
+                    long prevLen;
+                    bool hadPrev = _fileLastLen.TryGetValue(path, out prevLen);
+                    if (hadPrev && prevLen == trueLen)
+                    {
+                        return null; // Unchanged — zero heap allocation!
+                    }
+                    grewLive = hadPrev && trueLen > prevLen;
+                    _fileLastLen[path] = trueLen;
+
+                    int cap = Math.Min(maxBytes, _tailBuf.Length);
+                    long start = Math.Max(0, trueLen - cap);
+                    fs.Seek(start, SeekOrigin.Begin);
+                    int count = (int)(trueLen - start);
+                    int read = fs.Read(_tailBuf, 0, count);
+                    return Encoding.UTF8.GetString(_tailBuf, 0, read);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string ExtractPayloadType(string json)
+        {
+            int pIdx = json.IndexOf("\"payload\"", StringComparison.Ordinal);
+            if (pIdx < 0) return "";
+            int brace = json.IndexOf('{', pIdx + 9);
+            if (brace < 0 || brace - pIdx > 20) return "";
+            int searchLen = Math.Min(260, json.Length - brace);
+            return ExtractJsonStr(json.Substring(brace, searchLen), "type");
+        }
+
+        private static string ExtractJsonStr(string json, string key)
+        {
+            string needle = "\"" + key + "\"";
+            int idx = json.IndexOf(needle, StringComparison.Ordinal);
+            if (idx < 0) return "";
+            int colon = json.IndexOf(':', idx + needle.Length);
+            if (colon < 0) return "";
+            int i = colon + 1;
+            while (i < json.Length && (json[i] == ' ' || json[i] == '\t')) i++;
+            if (i >= json.Length || json[i] != '"') return "";
+            i++;
+            int start = i;
+            while (i < json.Length && json[i] != '"')
+            {
+                if (json[i] == '\\') i++;
+                i++;
+            }
+            if (i > json.Length) i = json.Length;
+            return json.Substring(start, Math.Max(0, i - start));
+        }
+
+        private static bool TryParseIsoUtc(string iso, out DateTime utc)
+        {
+            utc = DateTime.MinValue;
+            if (string.IsNullOrEmpty(iso)) return false;
+            DateTimeOffset dto;
+            if (DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out dto))
+            {
+                utc = dto.UtcDateTime;
+                return true;
+            }
+            return false;
         }
 
         private void ApplyLogInference(Dictionary<string, SessionRecord> map, string sid, PetActivity inferred, string label, DateTime nowUtc)
@@ -675,8 +822,7 @@ namespace AiDesktopPets
                 }
                 else if (rec.Activity == PetActivity.Thinking || rec.Activity == PetActivity.Working)
                 {
-                    double timeout = (rec.Channel == "Hook") ? 95.0 : 28.0;
-                    if (age > timeout) rec.Activity = PetActivity.Idle;
+                    if (age > 115.0) rec.Activity = PetActivity.Idle;
                 }
                 else if (rec.Activity == PetActivity.Idle && age > 300)
                 {
@@ -811,12 +957,6 @@ namespace AiDesktopPets
             return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string GetStr(Dictionary<string, object> d, string k)
-        {
-            object v;
-            return (d.TryGetValue(k, out v) && v != null) ? v.ToString() : "";
-        }
-
         private static string ExtractAgyConversationId(string transcriptPath)
         {
             try
@@ -830,27 +970,6 @@ namespace AiDesktopPets
             catch
             {
                 return "default";
-            }
-        }
-
-        private static string ReadTailText(string path, int maxBytes)
-        {
-            try
-            {
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    if (fs.Length == 0) return "";
-                    long start = Math.Max(0, fs.Length - maxBytes);
-                    fs.Seek(start, SeekOrigin.Begin);
-                    int count = (int)(fs.Length - start);
-                    byte[] buf = new byte[count];
-                    int read = fs.Read(buf, 0, count);
-                    return Encoding.UTF8.GetString(buf, 0, read);
-                }
-            }
-            catch
-            {
-                return "";
             }
         }
 

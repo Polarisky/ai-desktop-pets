@@ -61,7 +61,7 @@ namespace AiDesktopPets
             });
             titleStack.Children.Add(new TextBlock
             {
-                Text = "v2.2 Portable · 统计日期 " + stats.DateKey,
+                Text = "v2.2.1 Portable · 统计日期 " + stats.DateKey,
                 FontFamily = new FontFamily("Microsoft YaHei UI"),
                 FontSize = 10.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(150, 160, 192)),
