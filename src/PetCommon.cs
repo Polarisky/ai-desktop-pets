@@ -6,7 +6,7 @@ namespace AiDesktopPets
 {
     public static class AppMeta
     {
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
         public const string RepoSlug = "Polarisky/ai-desktop-pets";
         public const string ReleasesUrl = "https://github.com/Polarisky/ai-desktop-pets/releases";
     }
@@ -15,15 +15,18 @@ namespace AiDesktopPets
     {
         Antigravity = 0,
         Codex = 1,
-        Claude = 2
+        Claude = 2,
+        DeepSeek = 3
     }
 
     public enum PetCastPreset
     {
-        AutoSmart = 0,      // Auto-select active duo (Cat+Dragon default; swaps in Claude Crab when Claude Code is active!)
-        CatAndDragon = 1,   // Antigravity Purple Cat + Codex White Dragon
-        CrabAndDragon = 2,  // Claude Orange Crab + Codex White Dragon
-        CatAndCrab = 3      // Antigravity Purple Cat + Claude Orange Crab
+        AutoSmart = 0,      // Dynamic Roster: shows whichever of the 4 AI agents are active (up to all 4 pets simultaneously!)
+        AllFour = 1,        // Always show all 4 pets (Cat + Dragon + Crab + Whale)
+        CatAndDragon = 2,   // Classic Duo: Antigravity Cat + Codex Dragon
+        CrabAndDragon = 3,  // Duo: Claude Crab + Codex Dragon
+        CatAndWhale = 4,    // Duo: Antigravity Cat + DeepSeek Whale
+        CrabAndWhale = 5    // Duo: Claude Crab + DeepSeek Whale
     }
 
     public enum PetActivity
@@ -175,10 +178,12 @@ namespace AiDesktopPets
         public double AgyWorkSeconds { get; set; }
         public double CodexWorkSeconds { get; set; }
         public double ClaudeWorkSeconds { get; set; }
+        public double DeepSeekWorkSeconds { get; set; }
         public double DualSynergySeconds { get; set; }
         public int AgyCompletedCount { get; set; }
         public int CodexCompletedCount { get; set; }
         public int ClaudeCompletedCount { get; set; }
+        public int DeepSeekCompletedCount { get; set; }
         public int BugsDefeated { get; set; }
         public int RocketsLaunched { get; set; }
         public int HeadPats { get; set; }
@@ -212,10 +217,12 @@ namespace AiDesktopPets
                 AgyWorkSeconds = 0;
                 CodexWorkSeconds = 0;
                 ClaudeWorkSeconds = 0;
+                DeepSeekWorkSeconds = 0;
                 DualSynergySeconds = 0;
                 AgyCompletedCount = 0;
                 CodexCompletedCount = 0;
                 ClaudeCompletedCount = 0;
+                DeepSeekCompletedCount = 0;
                 BugsDefeated = 0;
                 RocketsLaunched = 0;
                 HeadPats = 0;
@@ -359,7 +366,7 @@ namespace AiDesktopPets
                         if (loaded.AccessoryMode < 0 || loaded.AccessoryMode > 4) loaded.AccessoryMode = 0;
                         if (loaded.AuraThemeMode < 0 || loaded.AuraThemeMode > 1) loaded.AuraThemeMode = 0;
                         if (loaded.LanguageMode < 0 || loaded.LanguageMode > 2) loaded.LanguageMode = 0;
-                        if (loaded.CastMode < 0 || loaded.CastMode > 3) loaded.CastMode = 0;
+                        if (loaded.CastMode < 0 || loaded.CastMode > 5) loaded.CastMode = 0;
                         // Backfill SoloCompanionMode=true for settings files saved before v2.2
                         if (json.IndexOf("\"SoloCompanionMode\"", StringComparison.Ordinal) < 0) loaded.SoloCompanionMode = true;
                         return loaded;

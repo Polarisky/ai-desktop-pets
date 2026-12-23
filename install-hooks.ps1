@@ -252,11 +252,72 @@ if (Test-Path $ClaudeRootDir) {
     Write-Host "[跳过] 本机未检测到 Claude Code (~/.claude)"
 }
 
+# ==========================================================
+# 4. DeepSeekHarness (dsh) Claude-Compatible Hook Bridge: ~/.dsh/hooks.json
+# ==========================================================
+$DshRootDir = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }
+if (Test-Path $DshRootDir) {
+    $DshHooksPath = Join-Path $DshRootDir "hooks.json"
+    Backup-IfExists $DshHooksPath
+
+    $dshRoot = [ordered]@{ hooks = [ordered]@{} }
+    if (Test-Path $DshHooksPath) {
+        try {
+            $raw = Get-Content -Path $DshHooksPath -Raw -Encoding UTF8
+            if (-not [string]::IsNullOrWhiteSpace($raw)) {
+                $parsed = $raw | ConvertFrom-Json
+                foreach ($prop in $parsed.PSObject.Properties) {
+                    if ($prop.Name -eq "hooks" -and $prop.Value) {
+                        $hMap = [ordered]@{}
+                        foreach ($evProp in $prop.Value.PSObject.Properties) { $hMap[$evProp.Name] = @($evProp.Value) }
+                        $dshRoot["hooks"] = $hMap
+                    } else {
+                        $dshRoot[$prop.Name] = $prop.Value
+                    }
+                }
+            }
+        } catch {
+            Write-Warning "读取现有 DeepSeekHarness hooks.json 失败，已备份并跳过。"
+            $dshRoot = $null
+        }
+    }
+
+    if ($null -ne $dshRoot) {
+        $dshEvents = @("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SessionEnd")
+        foreach ($ev in $dshEvents) {
+            $existingList = @()
+            if ($dshRoot["hooks"].Contains($ev)) {
+                foreach ($entry in @($dshRoot["hooks"][$ev])) {
+                    $isOurs = $false
+                    if ($entry.hooks) {
+                        foreach ($h in @($entry.hooks)) {
+                            if ($h.command -and ($h.command -like "*pet-hook.exe*")) { $isOurs = $true }
+                        }
+                    }
+                    if (-not $isOurs) { $existingList += $entry }
+                }
+            }
+            $existingList += [ordered]@{
+                matcher = ""
+                hooks = @(
+                    [ordered]@{ type = "command"; command = "`"$HookExe`" deepseek $ev"; timeout = 5 }
+                )
+            }
+            $dshRoot["hooks"][$ev] = $existingList
+        }
+        Write-JsonNoBom $DshHooksPath $dshRoot
+        Write-Host "[OK] 已配置 DeepSeekHarness Hooks: $DshHooksPath"
+        $installedCount++
+    }
+} else {
+    Write-Host "[跳过] 本机未检测到 DeepSeekHarness (~/.dsh)"
+}
+
 if ($installedCount -gt 0) {
     Write-Host ""
     Write-Host "完成！已自动保护原有配置。桌宠同时开启本地日志兜底监听，直接启动即可体验！"
 } else {
     Write-Host ""
-    Write-Host "提示：当前电脑尚未检测到 Antigravity / Codex / Claude Code 配置目录。"
+    Write-Host "提示：当前电脑尚未检测到 Antigravity / Codex / Claude Code / DeepSeekHarness 配置目录。"
     Write-Host "桌宠依然可以直接运行（支持音乐切歌跳舞、QQ/微信互动与动画预览），安装 AI 工具后重新运行本脚本即可接入实时监听！"
 }

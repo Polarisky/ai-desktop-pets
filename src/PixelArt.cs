@@ -68,6 +68,19 @@ namespace AiDesktopPets
         private static readonly Color CrabEyeGlint    = Color.FromRgb(255, 232, 162); // warm golden working glint
         private static readonly Color CrabBlush       = Color.FromRgb(255, 166, 186); // rosy cheek blush
 
+        // --- DeepSeek Blue Whale Palette (Deep Ocean-Sapphire Pixel Mascot) ---
+        private static readonly Color WhaleMain       = Color.FromRgb(64, 126, 232);  // #407EE8 DeepSeek ocean blue
+        private static readonly Color WhaleHighlight  = Color.FromRgb(112, 168, 255); // #70A8FF bright ocean crest
+        private static readonly Color WhaleRowShade   = Color.FromRgb(48, 100, 202);  // #3064CA layered brick line
+        private static readonly Color WhaleShadow     = Color.FromRgb(34, 74, 162);   // #224AA2 deep fluke & shade
+        private static readonly Color WhaleBelly      = Color.FromRgb(214, 236, 255); // #D6ECFF soft pale-ice belly
+        private static readonly Color WhaleFin        = Color.FromRgb(90, 148, 246);  // #5A94F6 side flipper
+        private static readonly Color WhaleEye        = Color.FromRgb(18, 28, 52);    // #121C34 deep navy eye
+        private static readonly Color WhaleEyeGlint   = Color.FromRgb(154, 242, 255); // sparkling cyan glint
+        private static readonly Color WhaleBlush      = Color.FromRgb(255, 162, 198); // rosy cheek blush
+        private static readonly Color SpoutBright     = Color.FromRgb(220, 250, 255); // water spout mist
+        private static readonly Color SpoutCyan       = Color.FromRgb(118, 228, 255); // water spout core
+
         // --- Mini Laptop / Keyboard Prop Palette ---
         private static readonly Color LaptopShell  = Color.FromRgb(66, 72, 94);
         private static readonly Color LaptopScreen = Color.FromRgb(118, 228, 255);
@@ -555,6 +568,130 @@ namespace AiDesktopPets
             if (pose != PetPose.Loaf)
             {
                 DrawLegs(dc, originX, originY, scale, flipX, W, pose, CrabRowShade, CrabShadow, opacity);
+            }
+        }
+
+        /// <summary>
+        /// Draws the DeepSeek Blue Whale (16 logical px wide x 11 logical px tall, body anchored at cols 1..12, rows 2..8).
+        /// Features sleek sapphire-blue body, pale-ice belly stripe, side flippers, swishing forked tail fluke,
+        /// and a sparkling animated pixel water spout when active/happy!
+        /// </summary>
+        public static void DrawBlueWhale(
+            DrawingContext dc,
+            double originX,
+            double originY,
+            double scale,
+            bool facingRight,
+            PetPose pose,
+            EyeExpression eyes,
+            double animTime,
+            bool showBlush,
+            bool spoutBoost,
+            bool showRainbowCape,
+            double opacity = 1.0)
+        {
+            const int W = 16;
+            bool flipX = facingRight;
+            int bodyYShift = (pose == PetPose.Loaf) ? 2 : 0;
+
+            // Optional Rainbow Aurora Cape fluttering behind tail side when stacked
+            if (showRainbowCape)
+            {
+                Color[] aurora =
+                {
+                    Color.FromRgb(110, 212, 255),
+                    Color.FromRgb(138, 245, 212),
+                    Color.FromRgb(186, 146, 255),
+                    Color.FromRgb(255, 224, 122),
+                    Color.FromRgb(255, 148, 194)
+                };
+                int wave = (int)Math.Floor(animTime * 8.0);
+                for (int r = 0; r < 5; r++)
+                {
+                    int sway = ((wave + r) % 2 == 0) ? 0 : 1;
+                    Color cc = aurora[(r + (wave / 2)) % aurora.Length];
+                    DrawPx(dc, originX, originY, 13 + sway, 3 + r + bodyYShift, scale, flipX, W, cc, opacity * 0.88);
+                }
+            }
+
+            // Animated pixel water spout fountain on top of crown when Working / Dancing / Jumping!
+            if (spoutBoost && pose != PetPose.Loaf)
+            {
+                int sp = ((int)Math.Floor(animTime * 9.0)) % 3;
+                DrawPx(dc, originX, originY, 6, 1 + bodyYShift, scale, flipX, W, SpoutCyan, opacity * 0.95);
+                DrawPx(dc, originX, originY, 7, 1 + bodyYShift, scale, flipX, W, SpoutBright, opacity * 0.95);
+                if (sp != 0)
+                {
+                    DrawPx(dc, originX, originY, 5, 0 + bodyYShift, scale, flipX, W, SpoutCyan, opacity * 0.9);
+                    DrawPx(dc, originX, originY, 8, 0 + bodyYShift, scale, flipX, W, SpoutCyan, opacity * 0.9);
+                }
+                if (sp == 2)
+                {
+                    DrawPx(dc, originX, originY, 4, 0 + bodyYShift, scale, flipX, W, SpoutBright, opacity * 0.75);
+                    DrawPx(dc, originX, originY, 9, 0 + bodyYShift, scale, flipX, W, SpoutBright, opacity * 0.75);
+                }
+            }
+            else if (pose != PetPose.Loaf)
+            {
+                // Subtle rounded whale crown crest (row 1, cols 3..10)
+                DrawHorizontalBlock(dc, originX, originY, 4, 1 + bodyYShift, 6, scale, flipX, W, WhaleHighlight, WhaleMain, opacity);
+            }
+
+            // Main plump whale body (cols 1..12, rows 2..8) with iconic pale-ice belly stripe on row 8!
+            for (int row = 2; row <= 8; row++)
+            {
+                Color rowColor = (row == 2) ? WhaleHighlight : WhaleMain;
+                if (row == 7) rowColor = WhaleRowShade;
+                if (row == 8) rowColor = WhaleShadow;
+                DrawHorizontalBlock(dc, originX, originY, 1, row + bodyYShift, 12, scale, flipX, W, rowColor, WhaleShadow, opacity);
+            }
+            // Pale-ice whale belly underside (cols 2..10, row 8 + front chin row 7)
+            DrawHorizontalBlock(dc, originX, originY, 2, 8 + bodyYShift, 9, scale, flipX, W, WhaleBelly, WhaleHighlight, opacity);
+            DrawHorizontalBlock(dc, originX, originY, 2, 7 + bodyYShift, 4, scale, flipX, W, WhaleBelly, WhaleHighlight, opacity * 0.85);
+
+            // Cute side flippers sticking slightly out on front & rear flanks (cols 0 and 13, row 6)
+            int finFlap = (pose == PetPose.WorkA || pose == PetPose.WalkA || pose == PetPose.Jump) ? -1 : 0;
+            DrawPx(dc, originX, originY, 0, 6 + bodyYShift + finFlap, scale, flipX, W, WhaleFin, opacity);
+
+            // Iconic forked whale tail fluke (cols 13..15) swishing smoothly!
+            int tailWag = 0;
+            if (pose == PetPose.WorkA || pose == PetPose.WorkB)
+                tailWag = ((int)(animTime * 10.0) % 2 == 0) ? -1 : 0;
+            else if (pose == PetPose.WalkA || pose == PetPose.WalkB)
+                tailWag = (pose == PetPose.WalkA) ? -1 : 0;
+            else if (pose != PetPose.Loaf)
+                tailWag = (Math.Sin(animTime * 2.6) > 0.45) ? -1 : 0;
+
+            if (pose == PetPose.Loaf)
+            {
+                DrawPx(dc, originX, originY, 13, 7 + bodyYShift, scale, flipX, W, WhaleRowShade, opacity);
+                DrawPx(dc, originX, originY, 14, 7 + bodyYShift, scale, flipX, W, WhaleShadow, opacity);
+                DrawPx(dc, originX, originY, 14, 6 + bodyYShift, scale, flipX, W, WhaleHighlight, opacity);
+            }
+            else
+            {
+                DrawPx(dc, originX, originY, 13, 7 + bodyYShift, scale, flipX, W, WhaleMain, opacity);
+                DrawPx(dc, originX, originY, 14, 6 + bodyYShift + tailWag, scale, flipX, W, WhaleRowShade, opacity);
+                // Forked upper & lower fluke fins!
+                DrawPx(dc, originX, originY, 15, 5 + bodyYShift + tailWag, scale, flipX, W, WhaleHighlight, opacity);
+                DrawPx(dc, originX, originY, 14, 5 + bodyYShift + tailWag, scale, flipX, W, WhaleFin, opacity);
+                DrawPx(dc, originX, originY, 15, 7 + bodyYShift + tailWag, scale, flipX, W, WhaleShadow, opacity);
+            }
+
+            // Eyes (cols 3 and 10, rows 4..5)
+            DrawEyes(dc, originX, originY, 3, 10, 4 + bodyYShift, scale, flipX, W, eyes, WhaleEye, WhaleEyeGlint, opacity);
+
+            // Blush
+            if (showBlush)
+            {
+                DrawPx(dc, originX, originY, 2, 6 + bodyYShift, scale, flipX, W, WhaleBlush, opacity * 0.85);
+                DrawPx(dc, originX, originY, 11, 6 + bodyYShift, scale, flipX, W, WhaleBlush, opacity * 0.85);
+            }
+
+            // Cute bobbing mini flipper-feet (matching the adorable blocky mascot walk cycle; hidden in Loaf mode)
+            if (pose != PetPose.Loaf)
+            {
+                DrawLegs(dc, originX, originY, scale, flipX, W, pose, WhaleRowShade, WhaleBelly, opacity);
             }
         }
 

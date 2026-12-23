@@ -5,9 +5,9 @@ using System.Text;
 namespace AiDesktopPetsHook
 {
     /// <summary>
-    /// Zero-dependency, ultra-fast, fail-open hook notifier for Antigravity, Codex, Claude Code, and generic custom agents.
+    /// Zero-dependency, ultra-fast, fail-open hook notifier for Antigravity, Codex, Claude Code, DeepSeekHarness, and generic custom agents.
     /// Avoids loading System.Web.Extensions so cold startup stays minimal (~30-50ms).
-    /// Usage: pet-hook.exe &lt;antigravity|codex|claude|generic&gt; &lt;EventName&gt; [toolName] [sessionId]
+    /// Usage: pet-hook.exe &lt;antigravity|codex|claude|deepseek|generic&gt; &lt;EventName&gt; [toolName] [sessionId]
     /// </summary>
     internal static class Program
     {

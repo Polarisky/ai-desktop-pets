@@ -1,6 +1,6 @@
 <div align="center">
 
-# AI Desktop Pets — Pixel Companions for Antigravity, Codex & Claude Code
+# AI Desktop Pets — Pixel Companions for Antigravity, Codex, Claude Code & DeepSeekHarness
 
 [简体中文](README.md) | **English**
 
@@ -8,13 +8,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-5eead4.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-7eb6ff.svg)](#quick-start)
 
-An ultra-lightweight, zero-dependency, 100% offline-by-default **Windows 10/11 pixel desktop pet** (native C# / WPF `SoftwareOnly`, ~`215 KB` binary, zero per-frame allocations).  
-Live-monitors **Google Antigravity**, **OpenAI Codex**, and **Claude Code** with **6 co-op work theatre scenes**, **native SMTC music controls & dancing**, **wardrobe accessories**, **snack feeding**, **optional mini Pomodoro timer**, and **bilingual Chinese/English UI**.
+An ultra-lightweight, zero-dependency, 100% offline-by-default **Windows 10/11 pixel desktop pet** (native C# / WPF `SoftwareOnly`, ~`225 KB` binary, zero per-frame allocations).  
+Live-monitors **Google Antigravity**, **OpenAI Codex**, **Claude Code**, and **DeepSeekHarness (`dsh`)** — **whichever AIs you run dynamically appear on stage together (up to all 4 pets simultaneously!)**.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/demo-battle.gif" alt="Armored Co-Op Bug Battle" /><br/><sub>⚔️ Armored Co-Op Bug Battle (Cat &amp; Dragon)</sub></td>
-    <td align="center"><img src="docs/demo-crab-dance.gif" alt="Claude Crab & Dragon Dance" /><br/><sub>🦀 Claude Crab &amp; Dragon · Music Dance &amp; Strawberry</sub></td>
+    <td align="center"><img src="docs/demo-battle.gif" alt="All-4 Pets Bug Battle" /><br/><sub>🌟 All-4 Knight Squad Bug Battle (Cat + Dragon + Crab + Whale)</sub></td>
+    <td align="center"><img src="docs/demo-crab-dance.gif" alt="Claude Crab & DeepSeek Whale Dance" /><br/><sub>🦀 Claude Crab &amp; 🐋 DeepSeek Whale · Music Dance &amp; Strawberry</sub></td>
   </tr>
 </table>
 
@@ -26,11 +26,11 @@ Live-monitors **Google Antigravity**, **OpenAI Codex**, and **Claude Code** with
 
 ## Highlights
 
-- **🐾 Three Pixel Mascots + Smart Duo Casting (`v2.3`)**:
-  - **🐱 Antigravity Purple Cat**, **🐉 Codex White Dragon**, and **🦀 Claude Orange Crab**;
-  - **Auto Smart Cast** automatically swaps in whichever AI coding agents are active, or pick your favorite duo manually in **Preferences**;
-  - **Dual-Channel Monitoring**: Official lifecycle hooks (instant UDP push) + passive local JSONL watchers (NTFS live-length + event-timestamp aware — works out of the box with zero hook setup!);
-  - **Open Generic Hook Protocol**: Connect Cursor, Gemini CLI, OpenCode, Aider, or any script in one command — see [docs/HOOK_PROTOCOL.md](docs/HOOK_PROTOCOL.md).
+- **🐾 Four Pixel Mascots + Dynamic 1–4 Pet Stage (`v2.4`)**:
+  - **🐱 Antigravity Purple Cat**, **🐉 Codex White Dragon**, **🦀 Claude Orange Crab**, and **🐋 DeepSeek Blue Whale** (with animated pixel water spout 💦!);
+  - **Auto Dynamic Roster**: Whichever of the 4 AI coding tools you're using automatically pop onto the stage together (2, 3, or **all 4 pets simultaneously** with auto-widening lanes, 4-knight bug battles, and 4-tier stacking towers!);
+  - **Dual-Channel Monitoring**: Official hooks + passive local watchers (Antigravity `transcript.jsonl`, Codex `rollout-*.jsonl`, Claude `~/.claude/projects/**/*.jsonl`, DeepSeekHarness `~/.dsh/**/*.jsonl` & `.jsonl.zst` live-stream growth!);
+  - **Extensible Registry & Open Hook Protocol**: Built-in `AgentRegistry` + generic UDP hook protocol ([docs/HOOK_PROTOCOL.md](docs/HOOK_PROTOCOL.md)) ready for community adapters (Zcode, CodeBuddy, WorkBuddy, Doubao, Qoder, Cursor, Gemini CLI, etc.).
 - **⚔️ 6-Scene Co-Op Synergy Theatre**:
   - **Armored Bug Battle** (helmets, shields & swords vs. Bug Beetles, 404 Ghosts, Memory-Leak Slimes), **Pixel Rocket Workshop**, **Obsidian Alchemy Circle**, **Token Ping-Pong Relay**, **Side-by-Side Coding**, and **Playful Stacking with Rainbow Aurora Cape**;
   - Includes **Solo Co-Pilot Mode**: even if you only use one AI assistant (e.g. Codex-only or Claude-only), the partner cheers and teams up automatically!

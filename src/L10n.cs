@@ -47,46 +47,24 @@ namespace AiDesktopPets
 
         public static string AgentFullName(AgentKind kind)
         {
-            switch (kind)
-            {
-                case AgentKind.Antigravity: return T("Antigravity 紫猫", "Antigravity Cat");
-                case AgentKind.Codex:       return T("Codex 白龙", "Codex Dragon");
-                case AgentKind.Claude:      return T("Claude 小螃蟹", "Claude Crab");
-                default:                    return "AI Pet";
-            }
+            var d = AgentRegistry.Get(kind);
+            return d.Brand + " " + (IsEnglish ? d.EnShort : d.ZhShort);
         }
 
         public static string AgentShortLabel(AgentKind kind)
         {
-            switch (kind)
-            {
-                case AgentKind.Antigravity: return T("紫猫", "Cat");
-                case AgentKind.Codex:       return T("白龙", "Dragon");
-                case AgentKind.Claude:      return T("小螃蟹", "Crab");
-                default:                    return "Pet";
-            }
+            var d = AgentRegistry.Get(kind);
+            return IsEnglish ? d.EnShort : d.ZhShort;
         }
 
         public static string AgentBrand(AgentKind kind)
         {
-            switch (kind)
-            {
-                case AgentKind.Antigravity: return "Antigravity";
-                case AgentKind.Codex:       return "Codex";
-                case AgentKind.Claude:      return "Claude Code";
-                default:                    return "AI";
-            }
+            return AgentRegistry.Get(kind).Brand;
         }
 
         public static string AgentEmoji(AgentKind kind)
         {
-            switch (kind)
-            {
-                case AgentKind.Antigravity: return "🐱";
-                case AgentKind.Codex:       return "🐉";
-                case AgentKind.Claude:      return "🦀";
-                default:                    return "✨";
-            }
+            return AgentRegistry.Get(kind).Emoji;
         }
 
         public static string ShortState(PetActivity a)

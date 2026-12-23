@@ -6,7 +6,8 @@ namespace AiDesktopPets
     public class PetEntity
     {
         public AgentKind Kind { get; private set; }
-        public int SlotIndex { get; private set; } // 0 = left slot, 1 = right slot
+        public int SlotIndex { get; set; } // 0..3 horizontal lane slot
+        public int StackTier { get; set; } // 0 = floor, 1..3 = stacked tower tier
         public string DisplayName { get { return L10n.AgentFullName(Kind); } }
 
         // Position in stage coordinates (center X on stage, elevation Y above floor >= 0)
@@ -235,7 +236,8 @@ namespace AiDesktopPets
             {
                 IsLoafing = false;
                 _idleSeconds = 0;
-                double phaseOffset = (SlotIndex == 1) ? Math.PI : 0.0;
+                bool oddSlot = (SlotIndex % 2 == 1);
+                double phaseOffset = oddSlot ? Math.PI : 0.0;
                 double beatPos = animTime * 1.96;
                 int beatIdx = (int)Math.Floor(beatPos);
                 DanceTiltDeg = Math.Sin(beatPos * Math.PI + phaseOffset) * 6.5;
@@ -244,7 +246,7 @@ namespace AiDesktopPets
                 {
                     _lastDanceBeat = beatIdx;
                     // Every 4th beat: joyful mini dance hop! Otherwise rhythmic squash bounce!
-                    if ((beatIdx + (SlotIndex == 1 ? 2 : 0)) % 4 == 0)
+                    if ((beatIdx + (oddSlot ? 2 : 0)) % 4 == 0)
                     {
                         Jump(112.0);
                     }
@@ -255,14 +257,14 @@ namespace AiDesktopPets
                     // Synchronized cute turn-around every 4 beats!
                     if (beatIdx % 4 == 0)
                     {
-                        FacingRight = ((beatIdx / 4) % 2 == 0) ? (SlotIndex == 0) : (SlotIndex == 1);
+                        FacingRight = ((beatIdx / 4) % 2 == 0) ? !oddSlot : oddSlot;
                     }
                 }
             }
             else if (workGroove && !IsStackedOnPartner)
             {
                 double beatPos = animTime * 1.96;
-                double phaseOffset = (SlotIndex == 1) ? Math.PI : 0.0;
+                double phaseOffset = (SlotIndex % 2 == 1) ? Math.PI : 0.0;
                 DanceTiltDeg = Math.Sin(beatPos * Math.PI + phaseOffset) * 2.8;
             }
             else
@@ -297,7 +299,7 @@ namespace AiDesktopPets
                 // Gentle side-step groove inside own lane while dancing!
                 double laneCenter = (laneMinX + laneMaxX) * 0.5;
                 double swayAmp = Math.Min(16.0, (laneMaxX - laneMinX) * 0.35);
-                double phase = (SlotIndex == 1) ? Math.PI : 0.0;
+                double phase = (SlotIndex % 2 == 1) ? Math.PI : 0.0;
                 double desiredX = laneCenter + Math.Sin(animTime * 1.96 * 0.5 * Math.PI + phase) * swayAmp;
                 double diff = desiredX - X;
                 double step = Math.Sign(diff) * Math.Min(Math.Abs(diff), 65.0 * dt);

@@ -54,21 +54,22 @@ namespace AiDesktopPets
                     return 0;
                 }
 
-                // Headless state monitor self-test (verifies Antigravity, Codex & Claude Code detection!)
+                // Headless state monitor self-test (verifies Antigravity, Codex, Claude Code & DeepSeekHarness detection!)
                 if (args != null && args.Length >= 2 && string.Equals(args[0], "--check-state", StringComparison.OrdinalIgnoreCase))
                 {
                     using (var sm = new StateMonitor(0))
                     {
                         sm.Start();
                         Thread.Sleep(1800);
-                        AgentSnapshot agy, codex, claude;
-                        sm.GetAllSnapshots(out agy, out codex, out claude);
+                        AgentSnapshot agy, codex, claude, deepseek;
+                        sm.GetAllSnapshots(out agy, out codex, out claude, out deepseek);
                         File.WriteAllText(args[1],
                             string.Format(
-                                "AGY: Activity={0} Proc={1} Ch={2} Last={3}\nCODEX: Activity={4} Proc={5} Ch={6} Last={7}\nCLAUDE: Activity={8} Proc={9} Ch={10} Last={11}",
+                                "AGY: Activity={0} Proc={1} Ch={2} Last={3}\nCODEX: Activity={4} Proc={5} Ch={6} Last={7}\nCLAUDE: Activity={8} Proc={9} Ch={10} Last={11}\nDEEPSEEK: Activity={12} Proc={13} Ch={14} Last={15}",
                                 agy.Activity, agy.ProcessRunning, agy.Channel, agy.LastEventLabel,
                                 codex.Activity, codex.ProcessRunning, codex.Channel, codex.LastEventLabel,
-                                claude.Activity, claude.ProcessRunning, claude.Channel, claude.LastEventLabel),
+                                claude.Activity, claude.ProcessRunning, claude.Channel, claude.LastEventLabel,
+                                deepseek.Activity, deepseek.ProcessRunning, deepseek.Channel, deepseek.LastEventLabel),
                             Encoding.UTF8);
                     }
                     return 0;

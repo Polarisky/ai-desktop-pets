@@ -7,7 +7,8 @@ using System.Windows.Media;
 namespace AiDesktopPets
 {
     /// <summary>
-    /// On-demand sleek Obsidian Preferences window.
+    /// On-demand 4-tab Obsidian Preferences Control Center.
+    /// Keeps the right-click menu ultra-clean while housing all advanced settings cleanly with zero scrolling.
     /// Created ONLY when opened and fully garbage-collected upon close (0 bytes idle RAM overhead!).
     /// </summary>
     public class SettingsWindow : Window
@@ -18,8 +19,13 @@ namespace AiDesktopPets
         private readonly Action _onLanguageChanged;
         private readonly Func<bool> _getAutoStart;
         private readonly Action<bool> _setAutoStart;
+        private readonly Action _onTestReminder;
+        private readonly Action _onInstallHooks;
+        private readonly Action _onUninstallHooks;
         private readonly Action _onOpenStats;
         private readonly Action _onCheckUpdate;
+
+        private int _activeTab = 0;
 
         public SettingsWindow(
             AppSettings settings,
@@ -28,6 +34,9 @@ namespace AiDesktopPets
             Action onLanguageChanged,
             Func<bool> getAutoStart,
             Action<bool> setAutoStart,
+            Action onTestReminder,
+            Action onInstallHooks,
+            Action onUninstallHooks,
             Action onOpenStats,
             Action onCheckUpdate)
         {
@@ -37,12 +46,14 @@ namespace AiDesktopPets
             _onLanguageChanged = onLanguageChanged;
             _getAutoStart = getAutoStart;
             _setAutoStart = setAutoStart;
+            _onTestReminder = onTestReminder;
+            _onInstallHooks = onInstallHooks;
+            _onUninstallHooks = onUninstallHooks;
             _onOpenStats = onOpenStats;
             _onCheckUpdate = onCheckUpdate;
 
             Title = L10n.T("AI 桌宠 · 偏好设置", "AI Desktop Pets · Preferences");
-            Width = 438;
-            MaxHeight = 620;
+            Width = 452;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
@@ -60,7 +71,7 @@ namespace AiDesktopPets
             var outer = new Border
             {
                 CornerRadius = new CornerRadius(14),
-                Background = new SolidColorBrush(Color.FromArgb(245, 18, 21, 33)),
+                Background = new SolidColorBrush(Color.FromArgb(246, 18, 21, 33)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(195, 152, 134, 240)),
                 BorderThickness = new Thickness(1.2),
                 Padding = new Thickness(16, 14, 16, 14),
@@ -70,15 +81,15 @@ namespace AiDesktopPets
             var root = new StackPanel();
             outer.Child = root;
 
-            // Header
-            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            // Draggable Header
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titleStack = new StackPanel();
             titleStack.Children.Add(new TextBlock
             {
-                Text = L10n.T("⚙️ 偏好设置", "⚙️ Preferences"),
+                Text = L10n.T("⚙️ 桌宠偏好设置", "⚙️ Preferences"),
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
                 FontSize = 14.5,
                 FontWeight = FontWeights.Bold,
@@ -86,7 +97,7 @@ namespace AiDesktopPets
             });
             titleStack.Children.Add(new TextBlock
             {
-                Text = L10n.T("v" + AppMeta.Version + " · 更改实时生效 · 关闭窗口后零内存驻留", "v" + AppMeta.Version + " · Live apply · 0 MB overhead when closed"),
+                Text = L10n.T("v" + AppMeta.Version + " · 更改实时生效 · 关闭后零内存占用", "v" + AppMeta.Version + " · Live apply · 0 MB overhead when closed"),
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
                 FontSize = 10.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(150, 160, 192)),
@@ -102,36 +113,97 @@ namespace AiDesktopPets
             headerGrid.MouseLeftButtonDown += (s, e) => { try { DragMove(); } catch { } };
             root.Children.Add(headerGrid);
 
-            var scroller = new ScrollViewer
+            // Sleek 4-Tab Bar
+            var tabBar = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            string[] tabTitles =
             {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 475,
-                Padding = new Thickness(0, 0, 4, 0)
+                L10n.T("🐾 外观阵容", "🐾 Pets"),
+                L10n.T("⚔️ 剧场串门", "⚔️ Theatre"),
+                L10n.T("🎵 音乐专注", "🎵 Music"),
+                L10n.T("🛠️ 系统监听", "🛠️ System")
             };
-            var body = new StackPanel();
-            scroller.Content = body;
-            root.Children.Add(scroller);
+            for (int i = 0; i < tabTitles.Length; i++)
+            {
+                tabBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                int captured = i;
+                bool active = (_activeTab == i);
+                var tb = new Button
+                {
+                    Content = tabTitles[i],
+                    Height = 28,
+                    Margin = new Thickness(i == 0 ? 0 : 4, 0, 0, 0),
+                    FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+                    FontSize = 11.2,
+                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = new SolidColorBrush(active ? Colors.White : Color.FromRgb(176, 186, 216)),
+                    Background = new SolidColorBrush(active ? Color.FromRgb(86, 72, 156) : Color.FromRgb(30, 34, 52)),
+                    BorderBrush = new SolidColorBrush(active ? Color.FromRgb(166, 146, 250) : Color.FromArgb(80, 110, 122, 162)),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand
+                };
+                tb.Click += (s, e) =>
+                {
+                    if (_activeTab != captured)
+                    {
+                        _activeTab = captured;
+                        BuildUi();
+                    }
+                };
+                Grid.SetColumn(tb, i);
+                tabBar.Children.Add(tb);
+            }
+            root.Children.Add(tabBar);
 
-            // 1. Cast, Language & Scale
-            body.Children.Add(SectionLabel(L10n.T("🐾 角色阵容、外观与语言", "🐾 Pets, Style & Language")));
-            var card1 = MakeCard();
-            var c1 = new StackPanel();
-            card1.Child = c1;
+            // Active Tab Content Card
+            var contentCard = MakeCard();
+            var body = new StackPanel { MinHeight = 250 };
+            contentCard.Child = body;
 
+            if (_activeTab == 0) BuildPetsStyleTab(body);
+            else if (_activeTab == 1) BuildTheatreTab(body);
+            else if (_activeTab == 2) BuildMusicFocusTab(body);
+            else BuildSystemTab(body);
+
+            root.Children.Add(contentCard);
+
+            // Compact Footer
+            var footer = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var statsBtn = MakeButton(L10n.T("📊 战报与体检", "📊 Stats & Health"), Color.FromRgb(46, 56, 86), Color.FromRgb(198, 218, 255), 116, 27);
+            statsBtn.Margin = new Thickness(0, 0, 8, 0);
+            statsBtn.Click += (s, e) => { if (_onOpenStats != null) _onOpenStats(); };
+            footer.Children.Add(statsBtn);
+
+            var doneBtn = MakeButton(L10n.T("完成", "Done"), Color.FromRgb(94, 78, 168), Colors.White, 76, 27);
+            doneBtn.Click += (s, e) => Close();
+            footer.Children.Add(doneBtn);
+            root.Children.Add(footer);
+
+            Content = outer;
+        }
+
+        private void BuildPetsStyleTab(StackPanel c1)
+        {
             c1.Children.Add(ComboRow(
-                L10n.T("主宠阵容", "Pet Duo Cast"),
+                L10n.T("舞台阵容模式", "Stage Roster"),
                 new[]
                 {
-                    L10n.T("✨ 智能随动 (自动切换活跃 Agent)", "✨ Auto Smart (Swaps to active Agent)"),
-                    L10n.T("🐱 紫猫 + 🐉 白龙 (Antigravity + Codex)", "🐱 Cat + 🐉 Dragon (Antigravity + Codex)"),
-                    L10n.T("🦀 小螃蟹 + 🐉 白龙 (Claude + Codex)", "🦀 Crab + 🐉 Dragon (Claude + Codex)"),
-                    L10n.T("🐱 紫猫 + 🦀 小螃蟹 (Antigravity + Claude)", "🐱 Cat + 🦀 Crab (Antigravity + Claude)")
+                    L10n.T("✨ 随用随现 (用哪个AI出哪个宠，最多4只)", "✨ Auto Dynamic (Active AIs, up to 4)"),
+                    L10n.T("🌟 四宠同台 (紫猫+白龙+小螃蟹+蓝鲸)", "🌟 All 4 Together (Cat+Dragon+Crab+Whale)"),
+                    L10n.T("🐱 紫猫 + 🐉 白龙 (Antigravity + Codex)", "🐱 Cat + 🐉 Dragon"),
+                    L10n.T("🦀 小螃蟹 + 🐉 白龙 (Claude + Codex)", "🦀 Crab + 🐉 Dragon"),
+                    L10n.T("🐱 紫猫 + 🐋 蓝鲸 (Antigravity + DeepSeek)", "🐱 Cat + 🐋 Whale"),
+                    L10n.T("🦀 小螃蟹 + 🐋 蓝鲸 (Claude + DeepSeek)", "🦀 Crab + 🐋 Whale")
                 },
                 _settings.CastMode,
                 idx => { _settings.CastMode = idx; SaveAndNotify(); }));
 
             c1.Children.Add(ComboRow(
-                L10n.T("宠物小衣橱", "Wardrobe"),
+                L10n.T("🎀 宠物小衣橱", "🎀 Wardrobe"),
                 new[]
                 {
                     L10n.T("无头饰 (原版经典)", "None (Classic)"),
@@ -144,7 +216,7 @@ namespace AiDesktopPets
                 idx => { _settings.AccessoryMode = idx; SaveAndNotify(); }));
 
             c1.Children.Add(ComboRow(
-                L10n.T("氛围光环配色", "Aura Theme"),
+                L10n.T("🎨 氛围光环配色", "🎨 Aura Theme"),
                 new[]
                 {
                     L10n.T("✨ 黑曜紫金 (经典)", "✨ Obsidian Violet & Gold"),
@@ -154,7 +226,7 @@ namespace AiDesktopPets
                 idx => { _settings.AuraThemeMode = idx; _settings.ShowAura = true; SaveAndNotify(); }));
 
             c1.Children.Add(ComboRow(
-                L10n.T("像素缩放倍率", "Pixel Scale"),
+                L10n.T("🔍 像素缩放倍率", "🔍 Pixel Scale"),
                 new[] { "2x", "3x", L10n.T("4x (推荐)", "4x (Default)"), "5x" },
                 Math.Max(0, Math.Min(3, _settings.PixelScale - 2)),
                 idx =>
@@ -165,13 +237,8 @@ namespace AiDesktopPets
                 }));
 
             c1.Children.Add(ComboRow(
-                L10n.T("界面语言 / Language", "Language / 界面语言"),
-                new[]
-                {
-                    L10n.T("跟随系统 (Auto)", "Auto (System)"),
-                    "简体中文",
-                    "English"
-                },
+                L10n.T("🌐 语言 / Language", "🌐 Language"),
+                new[] { L10n.T("跟随系统 (Auto)", "Auto (System)"), "简体中文", "English" },
                 _settings.LanguageMode,
                 idx =>
                 {
@@ -179,27 +246,26 @@ namespace AiDesktopPets
                     _settings.Save();
                     L10n.Apply((AppLanguage)idx);
                     if (_onLanguageChanged != null) _onLanguageChanged();
-                    BuildUi(); // Refresh this Preferences window instantly in new language!
+                    BuildUi();
                 }));
 
-            c1.Children.Add(CheckRow(L10n.T("🤝 单助手伴跑组队 (仅装一个 AI 工具也触发双宠大戏)", "🤝 Solo Co-Pilot Mode (Partner teams up when using 1 AI)"), _settings.SoloCompanionMode, v => { _settings.SoloCompanionMode = v; SaveAndNotify(); }));
+            c1.Children.Add(Spacer(6));
+            c1.Children.Add(CheckRow(L10n.T("🤝 单助手伴跑组队 (仅开1个AI也有搭档加油组队)", "🤝 Solo Co-Pilot Mode (Partner teams up for 1 AI)"), _settings.SoloCompanionMode, v => { _settings.SoloCompanionMode = v; SaveAndNotify(); }));
             c1.Children.Add(CheckRow(L10n.T("✨ 显示脚底光环特效", "✨ Show Floor Aura Glow"), _settings.ShowAura, v => { _settings.ShowAura = v; SaveAndNotify(); }));
             c1.Children.Add(CheckRow(L10n.T("💬 显示头顶状态图标", "💬 Show Overhead Status Badges"), _settings.ShowStatusBadges, v => { _settings.ShowStatusBadges = v; SaveAndNotify(); }));
-            body.Children.Add(card1);
+        }
 
-            // 2. Synergy Theatre 6 Scenes
-            body.Children.Add(SectionLabel(L10n.T("⚔️ 双开作战剧场轮播开关", "⚔️ Co-Op Synergy Theatre Scenes")));
-            var card2 = MakeCard();
-            var c2 = new StackPanel();
-            card2.Child = c2;
+        private void BuildTheatreTab(StackPanel c2)
+        {
+            c2.Children.Add(SubLabel(L10n.T("⚔️ 多宠协同作战剧场轮播开关（至少保留 1 项）", "⚔️ Co-Op Synergy Theatre Scenes (Keep at least 1)")));
             string[] sceneLabels =
             {
-                L10n.T("⚔️ 代码世界御敌作战 (穿盔甲打 Bug)", "⚔️ Armored Bug Battle"),
-                L10n.T("🏗️ 联手像素建造工坊 (发射小火箭)", "🏗️ Pixel Rocket Workshop"),
-                L10n.T("🔮 黑曜魔法阵炼金召唤 (棱镜水晶)", "🔮 Obsidian Alchemy Circle"),
+                L10n.T("⚔️ 代码世界御敌作战 (穿盔甲挥剑打 Bug)", "⚔️ Armored Bug Battle Squad"),
+                L10n.T("🏗️ 联手像素建造工坊 (共同焊接发射火箭)", "🏗️ Pixel Rocket Workshop"),
+                L10n.T("🔮 黑曜魔法阵炼金召唤 (悬浮棱镜水晶)", "🔮 Obsidian Alchemy Circle"),
                 L10n.T("🏓 极限 Token 乒乓接力", "🏓 Token Ping-Pong Relay"),
-                L10n.T("💻 双核并排爆肝敲代码", "💻 Side-by-Side Coding"),
-                L10n.T("🌈 萌系叠叠乐 + 彩虹极光披风", "🌈 Playful Stacking + Aurora Cape")
+                L10n.T("💻 多核并排爆肝敲代码", "💻 Side-by-Side Coding"),
+                L10n.T("🌈 萌系叠叠乐高塔 + 彩虹极光披风", "🌈 Playful Stacking Tower + Cape")
             };
             for (int i = 0; i < 6; i++)
             {
@@ -213,16 +279,30 @@ namespace AiDesktopPets
                 });
                 c2.Children.Add(cb);
             }
-            body.Children.Add(card2);
 
-            // 3. Music & Companion Apps
-            body.Children.Add(SectionLabel(L10n.T("🎵 音乐联动 & 🐧 聊天串门", "🎵 Music & Companion Apps")));
-            var card3 = MakeCard();
-            var c3 = new StackPanel();
-            card3.Child = c3;
+            c2.Children.Add(Spacer(10));
+            c2.Children.Add(SubLabel(L10n.T("🐧 QQ & 💬 微信前台停留互动（纯进程检测，不读聊天）", "🐧 QQ & 💬 WeChat Dwell Visits (Privacy-Safe)")));
+            int[] dwellVals = { 10, 15, 30, 0 };
+            int dwellIdx = Array.IndexOf(dwellVals, _settings.GuestTriggerSeconds);
+            if (dwellIdx < 0) dwellIdx = 1;
+            c2.Children.Add(ComboRow(
+                L10n.T("触发停留时长", "Trigger Dwell"),
+                new[]
+                {
+                    L10n.T("连续停留 10 秒触发", "After 10s dwell"),
+                    L10n.T("连续停留 15 秒触发 (默认)", "After 15s dwell (Default)"),
+                    L10n.T("连续停留 30 秒触发", "After 30s dwell"),
+                    L10n.T("关闭 QQ/微信互动", "Disabled")
+                },
+                dwellIdx,
+                idx => { _settings.GuestTriggerSeconds = dwellVals[idx]; SaveAndNotify(); }));
+        }
 
+        private void BuildMusicFocusTab(StackPanel c3)
+        {
+            c3.Children.Add(SubLabel(L10n.T("🎵 音乐联动（网易云 / 汽水 / QQ 音乐开箱原生支持）", "🎵 Music Integration (NetEase / Soda / QQ / SMTC)")));
             c3.Children.Add(ComboRow(
-                L10n.T("音乐组件显隐", "Music Widget"),
+                L10n.T("音乐组件显隐", "Music Bar Mode"),
                 new[]
                 {
                     L10n.T("随音乐软件自动显隐 (推荐)", "Auto-show when player open"),
@@ -234,35 +314,16 @@ namespace AiDesktopPets
                 idx => { _settings.MusicBarMode = idx; SaveAndNotify(); }));
 
             c3.Children.Add(CheckRow(L10n.T("💃 放歌时宠物跟节拍跳舞", "💃 Pets Dance to Music Beat"), _settings.EnableMusicDance, v => { _settings.EnableMusicDance = v; SaveAndNotify(); }));
+            c3.Children.Add(CheckRow(L10n.T("🔽 默认折叠为角落像素音符方块", "🔽 Collapse Bar to Pixel Note Cube"), _settings.MusicBarCollapsed, v => { _settings.MusicBarCollapsed = v; SaveAndNotify(); }));
             c3.Children.Add(CheckRow(L10n.T("🌐 兼容浏览器 / Spotify 等所有媒体播放器", "🌐 Allow Browser / Spotify / Any SMTC Player"), _settings.AllowAnyMediaPlayer, v => { _settings.AllowAnyMediaPlayer = v; SaveAndNotify(); }));
 
-            int[] dwellVals = { 10, 15, 30, 0 };
-            int dwellIdx = Array.IndexOf(dwellVals, _settings.GuestTriggerSeconds);
-            if (dwellIdx < 0) dwellIdx = 1;
-            c3.Children.Add(ComboRow(
-                L10n.T("QQ / 微信串门触发", "QQ / WeChat Visit"),
-                new[]
-                {
-                    L10n.T("停留 10 秒触发", "After 10s dwell"),
-                    L10n.T("停留 15 秒触发 (默认)", "After 15s dwell (Default)"),
-                    L10n.T("停留 30 秒触发", "After 30s dwell"),
-                    L10n.T("关闭 QQ/微信互动", "Disabled")
-                },
-                dwellIdx,
-                idx => { _settings.GuestTriggerSeconds = dwellVals[idx]; SaveAndNotify(); }));
-            body.Children.Add(card3);
-
-            // 4. Power, Focus & System
-            body.Children.Add(SectionLabel(L10n.T("💚 省电、番茄专注与系统", "💚 Power, Focus & System")));
-            var card4 = MakeCard();
-            var c4 = new StackPanel();
-            card4.Child = c4;
-
+            c3.Children.Add(Spacer(10));
+            c3.Children.Add(SubLabel(L10n.T("🍅 迷你番茄钟 & 💧 久坐喝水护眼提醒", "🍅 Mini Pomodoro & 💧 Health Reminders")));
             int[] healthVals = { 25, 30, 45, 60, 0 };
             int hIdx = Array.IndexOf(healthVals, _settings.HealthRemindMinutes);
             if (hIdx < 0) hIdx = 2;
-            c4.Children.Add(ComboRow(
-                L10n.T("喝水/番茄专注间隔", "Health / Focus Timer"),
+            c3.Children.Add(ComboRow(
+                L10n.T("提醒/专注间隔", "Timer Interval"),
                 new[]
                 {
                     L10n.T("每 25 分钟 (标准番茄钟)", "Every 25 min (Pomodoro)"),
@@ -274,41 +335,47 @@ namespace AiDesktopPets
                 hIdx,
                 idx => { _settings.HealthRemindMinutes = healthVals[idx]; SaveAndNotify(); }));
 
-            c4.Children.Add(CheckRow(L10n.T("🍅 在舞台右上角显示迷你番茄钟倒计时", "🍅 Show Mini Pomodoro Countdown Badge"), _settings.EnablePomodoro, v =>
+            c3.Children.Add(CheckRow(L10n.T("🍅 在舞台右上角显示迷你番茄钟倒计时", "🍅 Show Mini Pomodoro Countdown Badge"), _settings.EnablePomodoro, v =>
             {
                 _settings.EnablePomodoro = v;
                 if (v && _settings.HealthRemindMinutes <= 0) _settings.HealthRemindMinutes = 25;
                 SaveAndNotify();
             }));
+
+            var testBtn = MakeButton(L10n.T("✨ 立即试看提醒气泡", "✨ Test Reminder Banner"), Color.FromRgb(42, 68, 66), Color.FromRgb(124, 245, 224), 156, 26);
+            testBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            testBtn.Margin = new Thickness(0, 6, 0, 0);
+            testBtn.Click += (s, e) => { if (_onTestReminder != null) _onTestReminder(); };
+            c3.Children.Add(testBtn);
+        }
+
+        private void BuildSystemTab(StackPanel c4)
+        {
+            c4.Children.Add(SubLabel(L10n.T("💚 窗口行为与省电", "💚 Window Behavior & Power Saving")));
             c4.Children.Add(CheckRow(L10n.T("🎮 全屏游戏/电影时自动隐藏省电 (0% CPU)", "🎮 Auto-Hide & Pause During Fullscreen Apps"), _settings.AutoHideFullscreen, v => { _settings.AutoHideFullscreen = v; SaveAndNotify(); }));
             c4.Children.Add(CheckRow(L10n.T("📌 始终置顶显示", "📌 Always on Top"), _settings.Topmost, v => { _settings.Topmost = v; SaveAndNotify(); }));
             c4.Children.Add(CheckRow(L10n.T("👻 点击穿透 (防误触，双击托盘图标恢复)", "👻 Click-Through Mode (Double-click tray to exit)"), _settings.ClickThrough, v => { _settings.ClickThrough = v; SaveAndNotify(); }));
             c4.Children.Add(CheckRow(L10n.T("🚀 开机自动启动", "🚀 Launch at Windows Startup"), _getAutoStart != null && _getAutoStart(), v => { if (_setAutoStart != null) _setAutoStart(v); }));
-            body.Children.Add(card4);
 
-            // Footer action buttons
-            var footer = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 10, 0, 0)
-            };
-            var statsBtn = MakeButton(L10n.T("📊 战报与体检", "📊 Stats & Health"), Color.FromRgb(46, 56, 86), Color.FromRgb(198, 218, 255), 116, 28);
-            statsBtn.Margin = new Thickness(0, 0, 8, 0);
-            statsBtn.Click += (s, e) => { if (_onOpenStats != null) _onOpenStats(); };
-            footer.Children.Add(statsBtn);
+            c4.Children.Add(Spacer(12));
+            c4.Children.Add(SubLabel(L10n.T("🔧 AI Hooks 增强监听与版本更新", "🔧 AI Hooks & Manual Updates")));
 
-            var updBtn = MakeButton(L10n.T("🔄 检查更新", "🔄 Check Updates"), Color.FromRgb(42, 68, 66), Color.FromRgb(124, 245, 224), 110, 28);
-            updBtn.Margin = new Thickness(0, 0, 8, 0);
+            var hookRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            var instBtn = MakeButton(L10n.T("🔧 安装 / 更新 Hooks (4 AI)", "🔧 Setup Hooks (4 AIs)"), Color.FromRgb(64, 52, 108), Color.FromRgb(226, 216, 255), 178, 28);
+            instBtn.Margin = new Thickness(0, 0, 8, 0);
+            instBtn.Click += (s, e) => { if (_onInstallHooks != null) _onInstallHooks(); };
+            hookRow.Children.Add(instBtn);
+
+            var uninstBtn = MakeButton(L10n.T("🗑️ 卸载 Hooks", "🗑️ Uninstall Hooks"), Color.FromRgb(58, 44, 58), Color.FromRgb(242, 192, 206), 126, 28);
+            uninstBtn.Click += (s, e) => { if (_onUninstallHooks != null) _onUninstallHooks(); };
+            hookRow.Children.Add(uninstBtn);
+            c4.Children.Add(hookRow);
+
+            var updBtn = MakeButton(L10n.T("🔄 手动检查 GitHub 新版本 (默认纯离线)", "🔄 Check GitHub Updates (Manual Only)"), Color.FromRgb(40, 52, 78), Color.FromRgb(198, 224, 255), 252, 28);
+            updBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            updBtn.Margin = new Thickness(0, 8, 0, 0);
             updBtn.Click += (s, e) => { if (_onCheckUpdate != null) _onCheckUpdate(); };
-            footer.Children.Add(updBtn);
-
-            var doneBtn = MakeButton(L10n.T("完成", "Done"), Color.FromRgb(94, 78, 168), Colors.White, 74, 28);
-            doneBtn.Click += (s, e) => Close();
-            footer.Children.Add(doneBtn);
-            root.Children.Add(footer);
-
-            Content = outer;
+            c4.Children.Add(updBtn);
         }
 
         private void SaveAndNotify()
@@ -317,16 +384,21 @@ namespace AiDesktopPets
             if (_onSettingsChanged != null) _onSettingsChanged();
         }
 
-        private static TextBlock SectionLabel(string text)
+        private static UIElement Spacer(double h)
+        {
+            return new Border { Height = h };
+        }
+
+        private static TextBlock SubLabel(string text)
         {
             return new TextBlock
             {
                 Text = text,
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
-                FontSize = 11.5,
+                FontSize = 11.2,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(190, 198, 226)),
-                Margin = new Thickness(2, 6, 0, 4)
+                Foreground = new SolidColorBrush(Color.FromRgb(180, 192, 228)),
+                Margin = new Thickness(0, 2, 0, 6)
             };
         }
 
@@ -334,19 +406,19 @@ namespace AiDesktopPets
         {
             return new Border
             {
-                CornerRadius = new CornerRadius(9),
-                Background = new SolidColorBrush(Color.FromArgb(190, 28, 32, 48)),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(195, 26, 30, 46)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(95, 120, 134, 178)),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(10, 7, 10, 7),
-                Margin = new Thickness(0, 0, 0, 6)
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 4)
             };
         }
 
         private static UIElement ComboRow(string label, string[] items, int selectedIdx, Action<int> onSelect)
         {
-            var g = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
+            var g = new Grid { Margin = new Thickness(0, 3.5, 0, 3.5) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var tb = new TextBlock
@@ -355,7 +427,7 @@ namespace AiDesktopPets
                 VerticalAlignment = VerticalAlignment.Center,
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
                 FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.FromRgb(200, 208, 232))
+                Foreground = new SolidColorBrush(Color.FromRgb(202, 210, 234))
             };
             var cb = new ComboBox
             {
@@ -384,9 +456,9 @@ namespace AiDesktopPets
                 Content = label,
                 IsChecked = initial,
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
-                FontSize = 11.3,
-                Foreground = new SolidColorBrush(Color.FromRgb(218, 224, 242)),
-                Margin = new Thickness(0, 3, 0, 3),
+                FontSize = 11.4,
+                Foreground = new SolidColorBrush(Color.FromRgb(220, 226, 244)),
+                Margin = new Thickness(0, 3.5, 0, 3.5),
                 Cursor = Cursors.Hand
             };
             cb.Click += (s, e) =>

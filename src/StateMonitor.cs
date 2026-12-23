@@ -21,7 +21,9 @@ namespace AiDesktopPets
         CodexNeedsAttention = 4,
         BothCompleted = 5,
         BothSleeping = 6,
-        ClaudeWorking = 7
+        ClaudeWorking = 7,
+        DeepSeekWorking = 8,
+        AllFourWorking = 9
     }
 
     internal class SessionRecord
@@ -48,10 +50,12 @@ namespace AiDesktopPets
         private readonly Dictionary<string, SessionRecord> _agySessions = new Dictionary<string, SessionRecord>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, SessionRecord> _codexSessions = new Dictionary<string, SessionRecord>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, SessionRecord> _claudeSessions = new Dictionary<string, SessionRecord>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, SessionRecord> _deepseekSessions = new Dictionary<string, SessionRecord>(StringComparer.OrdinalIgnoreCase);
 
         private readonly ConcurrentQueue<string> _dirtyAgyFiles = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<string> _dirtyCodexFiles = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<string> _dirtyClaudeFiles = new ConcurrentQueue<string>();
+        private readonly ConcurrentQueue<string> _dirtyDeepSeekFiles = new ConcurrentQueue<string>();
         private readonly Dictionary<string, long> _fileLastLen = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _lockUuidCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _scannedCodexSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -63,11 +67,13 @@ namespace AiDesktopPets
         private FileSystemWatcher _agyWatcher;
         private FileSystemWatcher _codexWatcher;
         private FileSystemWatcher _claudeWatcher;
+        private FileSystemWatcher _deepseekWatcher;
         private volatile bool _running;
 
         private bool _agyProcessAlive;
         private bool _codexProcessAlive;
         private bool _claudeProcessAlive;
+        private bool _deepseekProcessAlive;
         private DateTime _lastProcessCheckUtc = DateTime.MinValue;
         private DateTime _lastInitialScanUtc = DateTime.MinValue;
 
@@ -79,6 +85,7 @@ namespace AiDesktopPets
         private readonly string _codexSessionsRoot;
         private readonly string _codexLocksRoot;
         private readonly string _claudeProjectsRoot;
+        private readonly string _dshRoot;
         private readonly List<string> _extraCodexPaths = new List<string>();
         private DateTime _lastLockResolveUtc = DateTime.MinValue;
 
@@ -90,6 +97,8 @@ namespace AiDesktopPets
             _codexSessionsRoot = Path.Combine(home, ".codex", "sessions");
             _codexLocksRoot = Path.Combine(home, ".codex", "thread-writer-locks");
             _claudeProjectsRoot = Path.Combine(home, ".claude", "projects");
+            string dshEnv = Environment.GetEnvironmentVariable("DSH_HOME");
+            _dshRoot = (!string.IsNullOrWhiteSpace(dshEnv)) ? dshEnv.Trim() : Path.Combine(home, ".dsh");
             DemoMode = DemoOverrideMode.Live;
         }
 
@@ -174,6 +183,23 @@ namespace AiDesktopPets
                     _claudeWatcher.Changed += (s, e) => EnqueueBounded(_dirtyClaudeFiles, e.FullPath);
                     _claudeWatcher.Created += (s, e) => EnqueueBounded(_dirtyClaudeFiles, e.FullPath);
                     _claudeWatcher.EnableRaisingEvents = true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_deepseekWatcher == null && Directory.Exists(_dshRoot))
+                {
+                    // DeepSeekHarness (dsh) stores append-only .jsonl or .jsonl.zst session trajectories under ~/.dsh
+                    _deepseekWatcher = new FileSystemWatcher(_dshRoot, "*.jsonl*")
+                    {
+                        IncludeSubdirectories = true,
+                        NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
+                    };
+                    _deepseekWatcher.Changed += (s, e) => EnqueueBounded(_dirtyDeepSeekFiles, e.FullPath);
+                    _deepseekWatcher.Created += (s, e) => EnqueueBounded(_dirtyDeepSeekFiles, e.FullPath);
+                    _deepseekWatcher.EnableRaisingEvents = true;
                 }
             }
             catch { }
@@ -307,12 +333,18 @@ namespace AiDesktopPets
                         rec.ToolName = "";
                     }
                 }
-                else if (src == "claude" || src == "claude-code" || src == "generic" || src == "custom")
+                else if (src == "claude" || src == "claude-code" ||
+                         src == "deepseek" || src == "dsh" || src == "deepseek-harness" ||
+                         src == "generic" || src == "custom")
                 {
-                    // Claude Code official hooks OR Open Generic Webhook/UDP protocol!
-                    // For generic events, route to Claude Crab (or Antigravity if specified via detail="antigravity"/"codex").
+                    // Claude Code, DeepSeekHarness (dsh) hooks, OR Open Generic Webhook/UDP protocol!
                     Dictionary<string, SessionRecord> targetMap = _claudeSessions;
-                    if (src == "generic" || src == "custom")
+                    if (src == "deepseek" || src == "dsh" || src == "deepseek-harness")
+                    {
+                        _deepseekProcessAlive = true;
+                        targetMap = _deepseekSessions;
+                    }
+                    else if (src == "generic" || src == "custom")
                     {
                         string det = (ev.detail ?? "").ToLowerInvariant();
                         if (det == "antigravity" || det == "cat")
@@ -324,6 +356,11 @@ namespace AiDesktopPets
                         {
                             _codexProcessAlive = true;
                             targetMap = _codexSessions;
+                        }
+                        else if (det == "deepseek" || det == "dsh" || det == "whale")
+                        {
+                            _deepseekProcessAlive = true;
+                            targetMap = _deepseekSessions;
                         }
                         else
                         {
@@ -393,7 +430,7 @@ namespace AiDesktopPets
                     if ((now - _lastInitialScanUtc).TotalSeconds >= 1.2)
                     {
                         _lastInitialScanUtc = now;
-                        if (_agyWatcher == null || _codexWatcher == null || _claudeWatcher == null) StartFileWatchers();
+                        if (_agyWatcher == null || _codexWatcher == null || _claudeWatcher == null || _deepseekWatcher == null) StartFileWatchers();
                         if (_fileLastLen.Count > 256) _fileLastLen.Clear();
                         ScanRecentActiveLogs(now);
                     }
@@ -402,6 +439,7 @@ namespace AiDesktopPets
                     DrainAgyDirtyFiles(now);
                     DrainCodexDirtyFiles(now);
                     DrainClaudeDirtyFiles(now);
+                    DrainDeepSeekDirtyFiles(now);
 
                     // 4. Expire completed animations & watchdog stuck sessions
                     PruneSessions(now);
@@ -450,6 +488,7 @@ namespace AiDesktopPets
             bool agy = false;
             bool codex = false;
             bool claude = false;
+            bool deepseek = false;
             IntPtr snap = IntPtr.Zero;
             try
             {
@@ -478,7 +517,12 @@ namespace AiDesktopPets
                             {
                                 claude = true;
                             }
-                            if (agy && codex && claude) break;
+                            if (!deepseek && (exe.Equals("dsh.exe", StringComparison.OrdinalIgnoreCase) ||
+                                              exe.IndexOf("deepseek", StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
+                                deepseek = true;
+                            }
+                            if (agy && codex && claude && deepseek) break;
                         } while (Process32NextW(snap, ref pe));
                     }
                 }
@@ -494,6 +538,7 @@ namespace AiDesktopPets
                 _agyProcessAlive = agy;
                 _codexProcessAlive = codex;
                 _claudeProcessAlive = claude;
+                _deepseekProcessAlive = deepseek;
             }
         }
 
@@ -579,6 +624,41 @@ namespace AiDesktopPets
                         }
                         catch { }
                     }
+                }
+            }
+            catch { }
+
+            // DeepSeekHarness (dsh): inspect recently active ~/.dsh session trajectories (.jsonl and .jsonl.zst!)
+            try
+            {
+                if (Directory.Exists(_dshRoot))
+                {
+                    ScanDeepSeekDir(_dshRoot, nowUtc, 0);
+                }
+            }
+            catch { }
+        }
+
+        private void ScanDeepSeekDir(string dir, DateTime nowUtc, int depth)
+        {
+            if (depth > 3) return;
+            try
+            {
+                foreach (string fp in Directory.GetFiles(dir, "*.jsonl*"))
+                {
+                    if (fp.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+                        fp.EndsWith(".jsonl.zst", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { ProcessDeepSeekSession(fp, nowUtc); } catch { }
+                    }
+                }
+                foreach (string sub in Directory.GetDirectories(dir))
+                {
+                    string name = Path.GetFileName(sub) ?? "";
+                    if (name.Equals("node_modules", StringComparison.OrdinalIgnoreCase) || name.StartsWith(".git", StringComparison.OrdinalIgnoreCase)) continue;
+                    var di = new DirectoryInfo(sub);
+                    if (depth >= 1 && (nowUtc - di.LastWriteTimeUtc).TotalHours > 48.0) continue;
+                    ScanDeepSeekDir(sub, nowUtc, depth + 1);
                 }
             }
             catch { }
@@ -745,6 +825,129 @@ namespace AiDesktopPets
             {
                 lock (_lock) { _claudeProcessAlive = true; }
                 ApplyLogInference(_claudeSessions, sessionId, PetActivity.Working, "claude:large_output", nowUtc);
+            }
+        }
+
+        private void DrainDeepSeekDirtyFiles(DateTime nowUtc)
+        {
+            if (_dirtyDeepSeekFiles.IsEmpty) return;
+            var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string path;
+            while (_dirtyDeepSeekFiles.TryDequeue(out path)) unique.Add(path);
+
+            foreach (string p in unique)
+            {
+                try
+                {
+                    if (!File.Exists(p)) continue;
+                    ProcessDeepSeekSession(p, nowUtc);
+                }
+                catch { }
+            }
+        }
+
+        private void ProcessDeepSeekSession(string path, DateTime nowUtc)
+        {
+            long trueLen;
+            bool grewLive;
+            bool isZst = path.EndsWith(".zst", StringComparison.OrdinalIgnoreCase);
+
+            // For .jsonl.zst (Zstd-compressed trajectories), track live kernel FileStream.Length growth with zero external deps!
+            if (isZst)
+            {
+                if (!CheckLengthChanged(path, out trueLen, out grewLive)) return;
+                if (grewLive)
+                {
+                    string sid = Path.GetFileNameWithoutExtension(path);
+                    lock (_lock) { _deepseekProcessAlive = true; }
+                    ApplyLogInference(_deepseekSessions, sid, PetActivity.Working, "dsh:zst_stream", nowUtc);
+                }
+                return;
+            }
+
+            string tail = ReadTailIfChanged(path, 65536, out trueLen, out grewLive);
+            if (tail == null) return;
+
+            string sessionId = Path.GetFileNameWithoutExtension(path);
+            string[] lines = tail.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            bool matchedLine = false;
+
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                string line = lines[i].Trim();
+                if (!line.StartsWith("{")) continue;
+
+                string evType = ExtractJsonStr(line, "type");
+                if (string.IsNullOrEmpty(evType)) continue;
+                matchedLine = true;
+
+                string tsStr = ExtractJsonStr(line, "time");
+                if (string.IsNullOrEmpty(tsStr)) tsStr = ExtractJsonStr(line, "timestamp");
+
+                DateTime evTime;
+                double ageSec;
+                if (TryParseIsoUtc(tsStr, out evTime))
+                {
+                    ageSec = (nowUtc - evTime).TotalSeconds;
+                }
+                else
+                {
+                    ageSec = (nowUtc - File.GetLastWriteTimeUtc(path)).TotalSeconds;
+                }
+                if (ageSec > 130.0) return;
+
+                string low = evType.ToLowerInvariant();
+                PetActivity inferred;
+                if (low.Contains("complete") || low.Contains("turn_end") || low.Contains("session_end") || low == "stop" || low == "idle")
+                {
+                    inferred = (ageSec < 5.0) ? PetActivity.Completed : PetActivity.Idle;
+                }
+                else if (low.Contains("tool") || low.Contains("exec") || low.Contains("call") || low.Contains("patch") || low.Contains("command"))
+                {
+                    inferred = (ageSec < 110.0) ? PetActivity.Working : PetActivity.Idle;
+                }
+                else if (low.Contains("think") || low.Contains("reason") || low.Contains("start") || low.Contains("prompt") || low.Contains("user"))
+                {
+                    inferred = (ageSec < 110.0) ? PetActivity.Thinking : PetActivity.Idle;
+                }
+                else
+                {
+                    inferred = (ageSec < 95.0) ? PetActivity.Working : PetActivity.Idle;
+                }
+
+                lock (_lock) { _deepseekProcessAlive = true; }
+                ApplyLogInference(_deepseekSessions, sessionId, inferred, "dsh:" + evType, nowUtc);
+                break;
+            }
+
+            if (!matchedLine && grewLive)
+            {
+                lock (_lock) { _deepseekProcessAlive = true; }
+                ApplyLogInference(_deepseekSessions, sessionId, PetActivity.Working, "dsh:stream", nowUtc);
+            }
+        }
+
+        private bool CheckLengthChanged(string path, out long trueLen, out bool grewLive)
+        {
+            trueLen = 0;
+            grewLive = false;
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    trueLen = fs.Length;
+                    if (trueLen == 0) return false;
+                    long prevLen;
+                    bool hadPrev = _fileLastLen.TryGetValue(path, out prevLen);
+                    if (hadPrev && prevLen == trueLen) return false;
+                    grewLive = hadPrev && trueLen > prevLen;
+                    _fileLastLen[path] = trueLen;
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -1003,6 +1206,7 @@ namespace AiDesktopPets
                 PruneDict(_agySessions, nowUtc);
                 PruneDict(_codexSessions, nowUtc);
                 PruneDict(_claudeSessions, nowUtc);
+                PruneDict(_deepseekSessions, nowUtc);
             }
         }
 
@@ -1027,7 +1231,8 @@ namespace AiDesktopPets
                 }
                 else if (rec.Activity == PetActivity.Thinking || rec.Activity == PetActivity.Working)
                 {
-                    if (age > 115.0) rec.Activity = PetActivity.Idle;
+                    double limit = (rec.LastEventLabel == "dsh:zst_stream") ? 28.0 : 115.0;
+                    if (age > limit) rec.Activity = PetActivity.Idle;
                 }
                 else if (rec.Activity == PetActivity.Idle && age > 300)
                 {
@@ -1043,15 +1248,15 @@ namespace AiDesktopPets
 
         public void GetSnapshots(out AgentSnapshot agy, out AgentSnapshot codex)
         {
-            AgentSnapshot claude;
-            GetAllSnapshots(out agy, out codex, out claude);
+            AgentSnapshot claude, deepseek;
+            GetAllSnapshots(out agy, out codex, out claude, out deepseek);
         }
 
-        public void GetAllSnapshots(out AgentSnapshot agy, out AgentSnapshot codex, out AgentSnapshot claude)
+        public void GetAllSnapshots(out AgentSnapshot agy, out AgentSnapshot codex, out AgentSnapshot claude, out AgentSnapshot deepseek)
         {
             if (DemoMode != DemoOverrideMode.Live)
             {
-                BuildDemoSnapshots(out agy, out codex, out claude);
+                BuildDemoSnapshots(out agy, out codex, out claude, out deepseek);
                 return;
             }
 
@@ -1060,15 +1265,17 @@ namespace AiDesktopPets
                 agy = Summarize(AgentKind.Antigravity, _agyProcessAlive, _agySessions);
                 codex = Summarize(AgentKind.Codex, _codexProcessAlive, _codexSessions);
                 claude = Summarize(AgentKind.Claude, _claudeProcessAlive, _claudeSessions);
+                deepseek = Summarize(AgentKind.DeepSeek, _deepseekProcessAlive, _deepseekSessions);
             }
         }
 
-        private void BuildDemoSnapshots(out AgentSnapshot agy, out AgentSnapshot codex, out AgentSnapshot claude)
+        private void BuildDemoSnapshots(out AgentSnapshot agy, out AgentSnapshot codex, out AgentSnapshot claude, out AgentSnapshot deepseek)
         {
             DateTime now = DateTime.UtcNow;
             agy = new AgentSnapshot { Kind = AgentKind.Antigravity, ProcessRunning = true, Channel = "Demo", LastUpdateUtc = now };
             codex = new AgentSnapshot { Kind = AgentKind.Codex, ProcessRunning = true, Channel = "Demo", LastUpdateUtc = now };
             claude = new AgentSnapshot { Kind = AgentKind.Claude, ProcessRunning = true, Channel = "Demo", LastUpdateUtc = now };
+            deepseek = new AgentSnapshot { Kind = AgentKind.DeepSeek, ProcessRunning = true, Channel = "Demo", LastUpdateUtc = now };
 
             switch (DemoMode)
             {
@@ -1076,36 +1283,55 @@ namespace AiDesktopPets
                     agy.Activity = PetActivity.Working; agy.ActiveSessions = 1; agy.CurrentTool = "edit_file";
                     codex.Activity = PetActivity.Working; codex.ActiveSessions = 1; codex.CurrentTool = "apply_patch";
                     claude.Activity = PetActivity.Working; claude.ActiveSessions = 1; claude.CurrentTool = "Bash";
+                    deepseek.Activity = PetActivity.Working; deepseek.ActiveSessions = 1; deepseek.CurrentTool = "dsh_tool";
+                    break;
+                case DemoOverrideMode.AllFourWorking:
+                    agy.Activity = PetActivity.Working; agy.ActiveSessions = 1; agy.CurrentTool = "edit_file";
+                    codex.Activity = PetActivity.Working; codex.ActiveSessions = 1; codex.CurrentTool = "apply_patch";
+                    claude.Activity = PetActivity.Working; claude.ActiveSessions = 1; claude.CurrentTool = "Bash";
+                    deepseek.Activity = PetActivity.Working; deepseek.ActiveSessions = 1; deepseek.CurrentTool = "dsh_exec";
                     break;
                 case DemoOverrideMode.AgyWorking:
                     agy.Activity = PetActivity.Working; agy.ActiveSessions = 1; agy.CurrentTool = "run_command";
                     codex.Activity = PetActivity.Idle;
                     claude.Activity = PetActivity.Idle;
+                    deepseek.Activity = PetActivity.Idle;
                     break;
                 case DemoOverrideMode.CodexWorking:
                     agy.Activity = PetActivity.Idle;
                     codex.Activity = PetActivity.Working; codex.ActiveSessions = 1; codex.CurrentTool = "shell";
                     claude.Activity = PetActivity.Idle;
+                    deepseek.Activity = PetActivity.Idle;
                     break;
                 case DemoOverrideMode.ClaudeWorking:
                     agy.Activity = PetActivity.Idle;
                     codex.Activity = PetActivity.Working; codex.ActiveSessions = 1; codex.CurrentTool = "apply_patch";
                     claude.Activity = PetActivity.Working; claude.ActiveSessions = 1; claude.CurrentTool = "Edit";
+                    deepseek.Activity = PetActivity.Idle;
+                    break;
+                case DemoOverrideMode.DeepSeekWorking:
+                    agy.Activity = PetActivity.Working; agy.ActiveSessions = 1; agy.CurrentTool = "edit_file";
+                    codex.Activity = PetActivity.Idle;
+                    claude.Activity = PetActivity.Idle;
+                    deepseek.Activity = PetActivity.Working; deepseek.ActiveSessions = 1; deepseek.CurrentTool = "dsh_exec";
                     break;
                 case DemoOverrideMode.CodexNeedsAttention:
                     agy.Activity = PetActivity.Thinking; agy.ActiveSessions = 1;
                     codex.Activity = PetActivity.NeedsAttention; codex.ActiveSessions = 1; codex.CurrentTool = "PermissionRequest";
                     claude.Activity = PetActivity.Thinking; claude.ActiveSessions = 1;
+                    deepseek.Activity = PetActivity.Thinking; deepseek.ActiveSessions = 1;
                     break;
                 case DemoOverrideMode.BothCompleted:
                     agy.Activity = PetActivity.Completed;
                     codex.Activity = PetActivity.Completed;
                     claude.Activity = PetActivity.Completed;
+                    deepseek.Activity = PetActivity.Completed;
                     break;
                 case DemoOverrideMode.BothSleeping:
                     agy.Activity = PetActivity.Offline; agy.ProcessRunning = false;
                     codex.Activity = PetActivity.Offline; codex.ProcessRunning = false;
                     claude.Activity = PetActivity.Offline; claude.ProcessRunning = false;
+                    deepseek.Activity = PetActivity.Offline; deepseek.ProcessRunning = false;
                     break;
             }
         }
@@ -1203,6 +1429,7 @@ namespace AiDesktopPets
             try { if (_agyWatcher != null) _agyWatcher.Dispose(); } catch { }
             try { if (_codexWatcher != null) _codexWatcher.Dispose(); } catch { }
             try { if (_claudeWatcher != null) _claudeWatcher.Dispose(); } catch { }
+            try { if (_deepseekWatcher != null) _deepseekWatcher.Dispose(); } catch { }
             try { if (_udp != null) _udp.Close(); } catch { }
         }
     }

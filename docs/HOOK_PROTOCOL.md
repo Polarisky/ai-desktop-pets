@@ -24,7 +24,8 @@ pet-hook.exe <source> <eventName> [toolName] [sessionId]
   - `antigravity` → drives **🐱 Antigravity Purple Cat**
   - `codex` → drives **🐉 Codex White Dragon**
   - `claude` → drives **🦀 Claude Orange Crab**
-  - `generic` / `custom` → drives **🦀 Claude Orange Crab** by default (or route to `antigravity` / `codex` via the JSON `detail` field)
+  - `deepseek` / `dsh` → drives **🐋 DeepSeek Blue Whale**
+  - `generic` / `custom` → drives **🦀 Claude Orange Crab** by default (or route to `antigravity` / `codex` / `deepseek` via the JSON `detail` field)
 
 ---
 

@@ -21,8 +21,6 @@ namespace AiDesktopPets
         private readonly Func<AppSettings> _getSettings;
         private readonly Func<PetEntity> _getHoveredPet;
         private readonly Func<bool> _getHoveringStage;
-        private readonly Func<AgentSnapshot> _getLeftSnap;
-        private readonly Func<AgentSnapshot> _getRightSnap;
 
         private static readonly Typeface PillTypeface = new Typeface(
             new FontFamily("Microsoft YaHei UI, Segoe UI"),
@@ -37,16 +35,12 @@ namespace AiDesktopPets
             StageEngine engine,
             Func<AppSettings> getSettings,
             Func<PetEntity> getHoveredPet,
-            Func<bool> getHoveringStage,
-            Func<AgentSnapshot> getLeftSnap,
-            Func<AgentSnapshot> getRightSnap)
+            Func<bool> getHoveringStage)
         {
             _engine = engine;
             _getSettings = getSettings;
             _getHoveredPet = getHoveredPet;
             _getHoveringStage = getHoveringStage;
-            _getLeftSnap = getLeftSnap;
-            _getRightSnap = getRightSnap;
             SnapsToDevicePixels = true;
             RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
         }
@@ -60,7 +54,13 @@ namespace AiDesktopPets
             var hovered = _getHoveredPet();
             if (hovered != null && !hovered.IsDragged)
             {
-                var snap = (hovered.SlotIndex == 0) ? _getLeftSnap() : _getRightSnap();
+                AgentSnapshot snap = null;
+                var snaps = _engine.ActiveSnapshots;
+                for (int i = 0; i < snaps.Count; i++)
+                {
+                    if (snaps[i].Kind == hovered.Kind) { snap = snaps[i]; break; }
+                }
+                if (snap == null) snap = new AgentSnapshot { Kind = hovered.Kind, Activity = hovered.Activity };
                 string statusText = FormatHoverPill(hovered.Kind, snap, hovered.IsMusicDancing);
                 DrawHoverPill(dc, hovered.X, _engine.FloorY - hovered.Elevation - 16.5 * settings.PixelScale, statusText, hovered.Kind);
             }
@@ -107,9 +107,7 @@ namespace AiDesktopPets
             double x = Math.Max(4.0, Math.Min(_engine.StageWidth - w - 4.0, cx - w * 0.5));
             double y = Math.Max(4.0, cy - h);
 
-            Color border = (kind == AgentKind.Antigravity)
-                ? Color.FromArgb(200, 166, 146, 250)
-                : (kind == AgentKind.Claude ? Color.FromArgb(200, 245, 138, 100) : Color.FromArgb(200, 255, 208, 118));
+            Color border = AgentRegistry.Get(kind).HoverBorder;
             var bg = PixelArt.GetBrush(Color.FromArgb(212, 18, 20, 30));
             var pen = PixelArt.GetPen(border, 1.0);
             dc.DrawRoundedRectangle(bg, pen, new Rect(Math.Round(x), Math.Round(y), Math.Round(w), Math.Round(h)), 6, 6);
@@ -178,6 +176,7 @@ namespace AiDesktopPets
         private PetActivity _prevAgyActivity = PetActivity.Idle;
         private PetActivity _prevCodexActivity = PetActivity.Idle;
         private PetActivity _prevClaudeActivity = PetActivity.Idle;
+        private PetActivity _prevDeepSeekActivity = PetActivity.Idle;
         private DateTime _lastPetClickUtc = DateTime.MinValue;
         private PetEntity _lastClickedPet;
         private StatsWindow _statsWindow;
@@ -186,8 +185,8 @@ namespace AiDesktopPets
         private AgentSnapshot _agySnap = new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Idle };
         private AgentSnapshot _codexSnap = new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Idle };
         private AgentSnapshot _claudeSnap = new AgentSnapshot { Kind = AgentKind.Claude, Activity = PetActivity.Offline };
-        private AgentSnapshot _leftSnap = new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Idle };
-        private AgentSnapshot _rightSnap = new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Idle };
+        private AgentSnapshot _deepseekSnap = new AgentSnapshot { Kind = AgentKind.DeepSeek, Activity = PetActivity.Offline };
+        private readonly System.Collections.Generic.List<AgentSnapshot> _rosterBuf = new System.Collections.Generic.List<AgentSnapshot>(4);
         private MusicSnapshot _musicSnap = new MusicSnapshot { AppName = "音乐" };
         private GuestSnapshot _guestSnap = new GuestSnapshot { ActiveGuest = GuestKind.None };
 
@@ -207,28 +206,14 @@ namespace AiDesktopPets
         private Point _petDragOffset;
         private DateTime _mouseDownTime;
 
-        // Tray icon & menus
+        // Tray icon & ultra-clean compact context menu
         private Forms.NotifyIcon _trayIcon;
         private Forms.ContextMenuStrip _trayMenu;
         private Forms.ToolStripMenuItem _statusMenuItem;
         private Forms.ToolStripMenuItem _musicStatusMenuItem;
         private Forms.ToolStripMenuItem _musicPlayPauseItem;
         private Forms.ToolStripMenuItem _musicCollapseItem;
-        private Forms.ToolStripMenuItem _danceMenuItem;
-        private Forms.ToolStripMenuItem _anyPlayerMenuItem;
-        private Forms.ToolStripMenuItem _fullscreenPauseMenuItem;
-        private Forms.ToolStripMenuItem _auraMenuItem;
-        private Forms.ToolStripMenuItem _badgeMenuItem;
-        private Forms.ToolStripMenuItem _topmostMenuItem;
         private Forms.ToolStripMenuItem _clickThroughMenuItem;
-        private Forms.ToolStripMenuItem _autoStartMenuItem;
-        private Forms.ToolStripMenuItem[] _accessoryItems;
-        private Forms.ToolStripMenuItem[] _auraThemeItems;
-        private Forms.ToolStripMenuItem _soloCompanionMenuItem;
-        private Forms.ToolStripMenuItem[] _musicBarModeItems;
-        private Forms.ToolStripMenuItem[] _sceneToggleItems;
-        private Forms.ToolStripMenuItem[] _guestDwellItems;
-        private Forms.ToolStripMenuItem[] _healthRemindItems;
         private readonly System.Collections.Generic.List<Tuple<Forms.ToolStripMenuItem, Func<bool>>> _demoChecks =
             new System.Collections.Generic.List<Tuple<Forms.ToolStripMenuItem, Func<bool>>>();
         private DateTime _lastTrayTextUpdate = DateTime.MinValue;
@@ -261,9 +246,7 @@ namespace AiDesktopPets
                 _engine,
                 () => _settings,
                 () => _hoveredPet,
-                IsHoveringStageOrGrace,
-                () => _leftSnap,
-                () => _rightSnap);
+                IsHoveringStageOrGrace);
             Content = _canvas;
 
             SourceInitialized += OnSourceInitialized;
@@ -555,11 +538,31 @@ namespace AiDesktopPets
             if (dt > 0.1) dt = 0.1;
             _lastTickSeconds = now;
 
-            _monitor.GetAllSnapshots(out _agySnap, out _codexSnap, out _claudeSnap);
-            SelectStageDuo(_agySnap, _codexSnap, _claudeSnap, out _leftSnap, out _rightSnap);
+            _monitor.GetAllSnapshots(out _agySnap, out _codexSnap, out _claudeSnap, out _deepseekSnap);
+            BuildActiveRoster(_agySnap, _codexSnap, _claudeSnap, _deepseekSnap, _rosterBuf);
             _musicSnap = _musicMonitor.GetSnapshot();
             _guestSnap = _presenceMonitor.GetSnapshot();
-            _engine.ApplySnapshots(_leftSnap, _rightSnap, _musicSnap, _guestSnap);
+
+            double oldW = Width, oldH = Height;
+            bool stageResized = _engine.ApplyActiveRoster(_rosterBuf, _musicSnap, _guestSnap, _settings.PixelScale);
+            if (stageResized || Math.Abs(Width - _engine.StageWidth) > 0.5 || Math.Abs(Height - _engine.StageHeight) > 0.5)
+            {
+                Width = _engine.StageWidth;
+                Height = _engine.StageHeight;
+                if ((DockAnchor)_settings.AnchorMode == DockAnchor.Custom)
+                {
+                    // Keep bottom-right grounded when expanding for 3-4 pets!
+                    double dw = Width - oldW;
+                    double dh = Height - oldH;
+                    double vRight = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth;
+                    if (Left + Width > vRight - 8) Left = Math.Max(SystemParameters.VirtualScreenLeft + 6, Left - dw);
+                    Top -= dh;
+                }
+                else
+                {
+                    ApplyWindowDockPosition();
+                }
+            }
 
             if (_settings.EnablePomodoro && _settings.HealthRemindMinutes > 0)
             {
@@ -573,21 +576,24 @@ namespace AiDesktopPets
 
             _engine.Update(dt, _settings);
 
-            // Tally daily work & completion stats across all 3 agents (only in Live mode)
+            // Tally daily work & completion stats across all 4 agents (only in Live mode)
             if (_monitor.DemoMode == DemoOverrideMode.Live)
             {
                 _stats.EnsureToday();
                 if (_agySnap.IsBusy) _stats.AgyWorkSeconds += dt;
                 if (_codexSnap.IsBusy) _stats.CodexWorkSeconds += dt;
                 if (_claudeSnap.IsBusy) _stats.ClaudeWorkSeconds += dt;
-                int busyCount = (_agySnap.IsBusy ? 1 : 0) + (_codexSnap.IsBusy ? 1 : 0) + (_claudeSnap.IsBusy ? 1 : 0);
+                if (_deepseekSnap.IsBusy) _stats.DeepSeekWorkSeconds += dt;
+                int busyCount = (_agySnap.IsBusy ? 1 : 0) + (_codexSnap.IsBusy ? 1 : 0) + (_claudeSnap.IsBusy ? 1 : 0) + (_deepseekSnap.IsBusy ? 1 : 0);
                 if (busyCount >= 2) _stats.DualSynergySeconds += dt;
                 if (_agySnap.Activity == PetActivity.Completed && _prevAgyActivity != PetActivity.Completed) _stats.AgyCompletedCount++;
                 if (_codexSnap.Activity == PetActivity.Completed && _prevCodexActivity != PetActivity.Completed) _stats.CodexCompletedCount++;
                 if (_claudeSnap.Activity == PetActivity.Completed && _prevClaudeActivity != PetActivity.Completed) _stats.ClaudeCompletedCount++;
+                if (_deepseekSnap.Activity == PetActivity.Completed && _prevDeepSeekActivity != PetActivity.Completed) _stats.DeepSeekCompletedCount++;
                 _prevAgyActivity = _agySnap.Activity;
                 _prevCodexActivity = _codexSnap.Activity;
                 _prevClaudeActivity = _claudeSnap.Activity;
+                _prevDeepSeekActivity = _deepseekSnap.Activity;
                 _stats.SaveIfDue(false);
             }
 
@@ -605,7 +611,7 @@ namespace AiDesktopPets
             // Warm late-night gentle care reminder (once per hour after 23:30 while busy!)
             DateTime localNow = DateTime.Now;
             if ((localNow.Hour >= 23 && localNow.Minute >= 30 || localNow.Hour < 4) &&
-                (_agySnap.IsBusy || _codexSnap.IsBusy || _claudeSnap.IsBusy) &&
+                (_agySnap.IsBusy || _codexSnap.IsBusy || _claudeSnap.IsBusy || _deepseekSnap.IsBusy) &&
                 (utcNow - _lastLateNightNoticeUtc).TotalMinutes >= 60.0)
             {
                 _lastLateNightNoticeUtc = utcNow;
@@ -633,60 +639,77 @@ namespace AiDesktopPets
             }
         }
 
-        private void SelectStageDuo(
-            AgentSnapshot agy, AgentSnapshot codex, AgentSnapshot claude,
-            out AgentSnapshot left, out AgentSnapshot right)
+        private void BuildActiveRoster(
+            AgentSnapshot agy, AgentSnapshot codex, AgentSnapshot claude, AgentSnapshot deepseek,
+            System.Collections.Generic.List<AgentSnapshot> result)
         {
+            result.Clear();
+
+            if (_monitor.DemoMode == DemoOverrideMode.AllFourWorking)
+            {
+                result.Add(agy); result.Add(codex); result.Add(claude); result.Add(deepseek);
+                return;
+            }
             if (_monitor.DemoMode == DemoOverrideMode.ClaudeWorking)
             {
-                left = claude;
-                right = codex;
+                result.Add(claude); result.Add(codex);
+                return;
+            }
+            if (_monitor.DemoMode == DemoOverrideMode.DeepSeekWorking)
+            {
+                result.Add(agy); result.Add(deepseek);
                 return;
             }
 
             var preset = (PetCastPreset)_settings.CastMode;
+            if (preset == PetCastPreset.AllFour)
+            {
+                result.Add(agy); result.Add(codex); result.Add(claude); result.Add(deepseek);
+                return;
+            }
             if (preset == PetCastPreset.CatAndDragon)
             {
-                left = agy; right = codex; return;
+                result.Add(agy); result.Add(codex); return;
             }
             if (preset == PetCastPreset.CrabAndDragon)
             {
-                left = claude; right = codex; return;
+                result.Add(claude); result.Add(codex); return;
             }
-            if (preset == PetCastPreset.CatAndCrab)
+            if (preset == PetCastPreset.CatAndWhale)
             {
-                left = agy; right = claude; return;
+                result.Add(agy); result.Add(deepseek); return;
+            }
+            if (preset == PetCastPreset.CrabAndWhale)
+            {
+                result.Add(claude); result.Add(deepseek); return;
             }
 
-            // AutoSmart: default Cat + Dragon, or smoothly swap in Claude Crab when Claude Code is active!
-            bool claudeActive = claude.IsBusy || claude.ProcessRunning;
-            bool agyActive = agy.IsBusy || agy.ProcessRunning;
-            bool codexActive = codex.IsBusy || codex.ProcessRunning;
+            // AutoSmart (随用随现): dynamically display whichever of the 4 AI tools are currently running/active (up to all 4 together!)
+            if (_monitor.DemoMode != DemoOverrideMode.Live)
+            {
+                result.Add(agy); result.Add(codex);
+                return;
+            }
 
-            if (claudeActive && !agyActive)
+            if (agy.ProcessRunning || agy.IsBusy || agy.Activity == PetActivity.Completed) result.Add(agy);
+            if (codex.ProcessRunning || codex.IsBusy || codex.Activity == PetActivity.Completed) result.Add(codex);
+            if (claude.ProcessRunning || claude.IsBusy || claude.Activity == PetActivity.Completed) result.Add(claude);
+            if (deepseek.ProcessRunning || deepseek.IsBusy || deepseek.Activity == PetActivity.Completed) result.Add(deepseek);
+
+            if (result.Count == 0)
             {
-                left = claude;
-                right = codex;
+                // Cozy default duo when no AI tool is open yet
+                result.Add(agy);
+                result.Add(codex);
             }
-            else if (claudeActive && !codexActive)
+            else if (result.Count == 1 && _settings.SoloCompanionMode)
             {
-                left = agy;
-                right = claude;
-            }
-            else if (claude.IsBusy && !agy.IsBusy)
-            {
-                left = claude;
-                right = codex;
-            }
-            else if (claude.IsBusy && !codex.IsBusy)
-            {
-                left = agy;
-                right = claude;
-            }
-            else
-            {
-                left = agy;
-                right = codex;
+                // Pair solo AI user with a cheerful companion partner!
+                AgentKind solo = result[0].Kind;
+                if (solo == AgentKind.Codex) { result.Insert(0, agy); }
+                else if (solo == AgentKind.Antigravity) { result.Add(codex); }
+                else if (solo == AgentKind.Claude) { result.Add(codex); }
+                else { result.Insert(0, agy); }
             }
         }
 
@@ -695,8 +718,7 @@ namespace AiDesktopPets
             string msg = GetHealthReminderText(_healthRemindIndex);
             _healthRemindIndex++;
             _engine.ShowBanner(msg, 12.0);
-            _engine.Cat.Jump(145.0);
-            _engine.Dragon.Jump(145.0);
+            for (int i = 0; i < _engine.ActivePets.Count; i++) _engine.ActivePets[i].Jump(145.0);
             Color heartColor = (_settings.AuraThemeMode == (int)AuraTheme.SakuraMacaron)
                 ? Color.FromRgb(255, 162, 198)
                 : Color.FromRgb(94, 234, 212);
@@ -738,6 +760,7 @@ namespace AiDesktopPets
                 _agySnap,
                 _codexSnap,
                 _claudeSnap,
+                _deepseekSnap,
                 _musicSnap,
                 _monitor,
                 _settings,
@@ -773,6 +796,9 @@ namespace AiDesktopPets
                 },
                 IsAutoStartEnabled,
                 en => { SetAutoStart(en); RebuildTrayMenu(); },
+                TriggerHealthReminder,
+                () => RunCompanionScript("install-hooks.ps1"),
+                () => RunCompanionScript("uninstall-hooks.ps1"),
                 OpenStatsWindow,
                 TriggerManualUpdateCheck);
             _settingsWindow.Closed += (s, a) => { _settingsWindow = null; };
@@ -808,12 +834,20 @@ namespace AiDesktopPets
         private PetEntity HitTestInteractive(Point local)
         {
             double s = _settings.PixelScale;
-            PetEntity first = _engine.Cat.IsStackedOnPartner ? _engine.Cat : _engine.Dragon;
-            PetEntity second = (first == _engine.Cat) ? _engine.Dragon : _engine.Cat;
-
-            if (first.GetHitBounds(_engine.FloorY, s).Contains(local)) return first;
-            if (second.GetHitBounds(_engine.FloorY, s).Contains(local)) return second;
-            return null;
+            var pets = _engine.ActivePets;
+            // Check higher stacked pets first, then right-to-left
+            PetEntity best = null;
+            int bestTier = -1;
+            for (int i = pets.Count - 1; i >= 0; i--)
+            {
+                var p = pets[i];
+                if (p.GetHitBounds(_engine.FloorY, s).Contains(local) && p.StackTier >= bestTier)
+                {
+                    best = p;
+                    bestTier = p.StackTier;
+                }
+            }
+            return best;
         }
 
         private void OnStageMouseMove(object sender, MouseEventArgs e)
@@ -1006,9 +1040,7 @@ namespace AiDesktopPets
                         else
                         {
                             clickedPet.OnClicked();
-                            Color burstColor = (clickedPet.Kind == AgentKind.Antigravity)
-                                ? Color.FromRgb(186, 162, 255)
-                                : Color.FromRgb(255, 218, 120);
+                            Color burstColor = AgentRegistry.GetAuraColor(clickedPet.Kind, (AuraTheme)_settings.AuraThemeMode);
                             _engine.SpawnBurst(clickedPet.X, _engine.FloorY - clickedPet.Elevation - 11.0 * _settings.PixelScale, "star", burstColor, 4);
                         }
                     }
@@ -1055,8 +1087,7 @@ namespace AiDesktopPets
             else if (btn == MusicButtonHit.PlayPause)
             {
                 _musicMonitor.TogglePlayPause();
-                _engine.Cat.TriggerSquash(0.86);
-                _engine.Dragon.TriggerSquash(0.86);
+                for (int pi = 0; pi < _engine.ActivePets.Count; pi++) _engine.ActivePets[pi].TriggerSquash(0.86);
             }
             else if (btn == MusicButtonHit.Next)
             {
@@ -1100,7 +1131,7 @@ namespace AiDesktopPets
             _trayIcon = new Forms.NotifyIcon
             {
                 Icon = CreatePixelCatTrayIcon(),
-                Text = L10n.T("AI 桌宠 (紫猫 · 白龙 · 小螃蟹)", "AI Desktop Pets (Cat · Dragon · Crab)"),
+                Text = L10n.T("AI 桌宠 (紫猫 · 白龙 · 小螃蟹 · 蓝鲸)", "AI Desktop Pets (Cat · Dragon · Crab · Whale)"),
                 Visible = true,
                 ContextMenuStrip = _trayMenu
             };
@@ -1112,8 +1143,7 @@ namespace AiDesktopPets
                     if (_clickThroughMenuItem != null) _clickThroughMenuItem.Checked = false;
                     _settings.Save();
                 }
-                _engine.Cat.OnClicked();
-                _engine.Dragon.OnClicked();
+                for (int pi = 0; pi < _engine.ActivePets.Count; pi++) _engine.ActivePets[pi].OnClicked();
             };
         }
 
@@ -1122,120 +1152,27 @@ namespace AiDesktopPets
             _demoChecks.Clear();
             _trayMenu = new Forms.ContextMenuStrip();
 
+            // 1. Live Status Header (compact, scannable)
             _statusMenuItem = new Forms.ToolStripMenuItem(L10n.T("状态初始化中...", "Initializing...")) { Enabled = false };
-            _musicStatusMenuItem = new Forms.ToolStripMenuItem(L10n.T("🎵 音乐: 检测中...", "🎵 Music: Checking...")) { Enabled = false };
             _trayMenu.Items.Add(_statusMenuItem);
-            _trayMenu.Items.Add(_musicStatusMenuItem);
-            _trayMenu.Items.Add(L10n.T("⚙️ 偏好设置 (阵容/语言/番茄钟)...", "⚙️ Preferences (Cast / Language / Pomodoro)..."), null, (s, a) => OpenSettingsWindow());
-            _trayMenu.Items.Add(L10n.T("📊 今日战报与程序健康体检...", "📊 Daily Stats & Diagnostics..."), null, (s, a) => OpenStatsWindow());
             _trayMenu.Items.Add(new Forms.ToolStripSeparator());
 
-            // 0a. Interactive Snack Feeding Submenu
+            // 2. Quick Fun Actions: Snacks, Music Controls, Preview, Position
             var snackMenu = new Forms.ToolStripMenuItem(L10n.T("🍓 投喂小零食", "🍓 Feed Snacks"));
-            snackMenu.DropDownItems.Add(L10n.T("🍓 投喂一颗甜草莓", "🍓 Sweet Strawberry"), null, (s, a) => FeedPetSnack(SnackKind.Strawberry));
-            snackMenu.DropDownItems.Add(L10n.T("🧋 投喂一杯珍珠奶茶", "🧋 Boba Milk Tea"), null, (s, a) => FeedPetSnack(SnackKind.MilkTea));
-            snackMenu.DropDownItems.Add(L10n.T("🐟 投喂一条小鱼干", "🐟 Crispy Dried Fish"), null, (s, a) => FeedPetSnack(SnackKind.DriedFish));
+            snackMenu.DropDownItems.Add(L10n.T("🍓 甜草莓", "🍓 Sweet Strawberry"), null, (s, a) => FeedPetSnack(SnackKind.Strawberry));
+            snackMenu.DropDownItems.Add(L10n.T("🧋 珍珠奶茶", "🧋 Boba Milk Tea"), null, (s, a) => FeedPetSnack(SnackKind.MilkTea));
+            snackMenu.DropDownItems.Add(L10n.T("🐟 小鱼干", "🐟 Crispy Dried Fish"), null, (s, a) => FeedPetSnack(SnackKind.DriedFish));
             _trayMenu.Items.Add(snackMenu);
 
-            // 0b. Pet Wardrobe / Accessory Submenu
-            var wardrobeMenu = new Forms.ToolStripMenuItem(L10n.T("🎀 宠物小衣橱", "🎀 Wardrobe"));
-            AccessoryStyle[] accStyles =
-            {
-                AccessoryStyle.None,
-                AccessoryStyle.PinkBow,
-                AccessoryStyle.SproutFlower,
-                AccessoryStyle.MiniCrown,
-                AccessoryStyle.CatEarHeadphones
-            };
-            string[] accLabels =
-            {
-                L10n.T("无头饰 (原版经典)", "None (Classic)"),
-                L10n.T("🎀 樱花粉蝴蝶结", "🎀 Sakura Pink Bow"),
-                L10n.T("🌸 头顶嫩芽小花", "🌸 Sprout Blossom"),
-                L10n.T("👑 迷你小皇冠", "👑 Mini Golden Crown"),
-                L10n.T("🎧 萌宠耳麦", "🎧 Pastel Headphones")
-            };
-            _accessoryItems = new Forms.ToolStripMenuItem[accStyles.Length];
-            for (int i = 0; i < accStyles.Length; i++)
-            {
-                int capturedIdx = i;
-                AccessoryStyle capturedStyle = accStyles[i];
-                var item = new Forms.ToolStripMenuItem(accLabels[i]) { Checked = (_settings.AccessoryMode == (int)capturedStyle) };
-                item.Click += (s, a) =>
-                {
-                    _settings.AccessoryMode = (int)capturedStyle;
-                    _settings.Save();
-                    for (int k = 0; k < _accessoryItems.Length; k++) _accessoryItems[k].Checked = (k == capturedIdx);
-                    _engine.Cat.TriggerSquash(0.86);
-                    _engine.Dragon.TriggerSquash(0.86);
-                };
-                _accessoryItems[i] = item;
-                wardrobeMenu.DropDownItems.Add(item);
-            }
-            _trayMenu.Items.Add(wardrobeMenu);
-
-            // 0c. Aura Palette Theme Submenu
-            var auraThemeMenu = new Forms.ToolStripMenuItem(L10n.T("🎨 氛围光环配色", "🎨 Aura Theme"));
-            AuraTheme[] auraThemes = { AuraTheme.ObsidianClassic, AuraTheme.SakuraMacaron };
-            string[] auraLabels =
-            {
-                L10n.T("✨ 黑曜紫金 (经典)", "✨ Obsidian Violet & Gold"),
-                L10n.T("🌸 樱花马卡龙 (温柔治愈)", "🌸 Sakura Macaron")
-            };
-            _auraThemeItems = new Forms.ToolStripMenuItem[auraThemes.Length];
-            for (int i = 0; i < auraThemes.Length; i++)
-            {
-                int capturedIdx = i;
-                AuraTheme capturedTheme = auraThemes[i];
-                var item = new Forms.ToolStripMenuItem(auraLabels[i]) { Checked = (_settings.AuraThemeMode == (int)capturedTheme) };
-                item.Click += (s, a) =>
-                {
-                    _settings.AuraThemeMode = (int)capturedTheme;
-                    if (!_settings.ShowAura)
-                    {
-                        _settings.ShowAura = true;
-                        if (_auraMenuItem != null) _auraMenuItem.Checked = true;
-                    }
-                    _settings.Save();
-                    for (int k = 0; k < _auraThemeItems.Length; k++) _auraThemeItems[k].Checked = (k == capturedIdx);
-                };
-                _auraThemeItems[i] = item;
-                auraThemeMenu.DropDownItems.Add(item);
-            }
-            _trayMenu.Items.Add(auraThemeMenu);
-
-            // 0d. Pet Duo Cast Submenu (Cat / Dragon / Claude Crab!)
-            var castMenu = new Forms.ToolStripMenuItem(L10n.T("🐾 主宠阵容 (含 Claude 小螃蟹)", "🐾 Pet Cast (incl. Claude Crab)"));
-            string[] castLabels =
-            {
-                L10n.T("✨ 智能随动 (自动切换活跃 Agent)", "✨ Auto Smart (Swaps to active Agent)"),
-                L10n.T("🐱 紫猫 + 🐉 白龙 (Antigravity + Codex)", "🐱 Cat + 🐉 Dragon"),
-                L10n.T("🦀 小螃蟹 + 🐉 白龙 (Claude + Codex)", "🦀 Crab + 🐉 Dragon"),
-                L10n.T("🐱 紫猫 + 🦀 小螃蟹 (Antigravity + Claude)", "🐱 Cat + 🦀 Crab")
-            };
-            for (int i = 0; i < castLabels.Length; i++)
-            {
-                int captured = i;
-                var ci = new Forms.ToolStripMenuItem(castLabels[i]) { Checked = (_settings.CastMode == i) };
-                ci.Click += (s, a) =>
-                {
-                    _settings.CastMode = captured;
-                    _settings.Save();
-                    RebuildTrayMenu();
-                };
-                castMenu.DropDownItems.Add(ci);
-            }
-            _trayMenu.Items.Add(castMenu);
-            _trayMenu.Items.Add(new Forms.ToolStripSeparator());
-
-            // 1. Multi-Player Music Submenu
-            var musicMenu = new Forms.ToolStripMenuItem(L10n.T("🎵 音乐控制 (网易云 / 汽水 / QQ)", "🎵 Music Controls"));
+            var musicMenu = new Forms.ToolStripMenuItem(L10n.T("🎵 音乐控制", "🎵 Music"));
+            _musicStatusMenuItem = new Forms.ToolStripMenuItem(L10n.T("🎵 音乐: 检测中...", "🎵 Music: Checking...")) { Enabled = false };
+            musicMenu.DropDownItems.Add(_musicStatusMenuItem);
+            musicMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
             musicMenu.DropDownItems.Add(L10n.T("⏮ 上一首", "⏮ Previous"), null, (s, a) => HandleMusicButtonClick(MusicButtonHit.Prev));
             _musicPlayPauseItem = new Forms.ToolStripMenuItem(L10n.T("⏯ 播放 / 暂停", "⏯ Play / Pause"), null, (s, a) => HandleMusicButtonClick(MusicButtonHit.PlayPause));
             musicMenu.DropDownItems.Add(_musicPlayPauseItem);
             musicMenu.DropDownItems.Add(L10n.T("⏭ 下一首", "⏭ Next"), null, (s, a) => HandleMusicButtonClick(MusicButtonHit.Next));
             musicMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-
             _musicCollapseItem = new Forms.ToolStripMenuItem("");
             _musicCollapseItem.Click += (s, a) =>
             {
@@ -1245,227 +1182,47 @@ namespace AiDesktopPets
             };
             SyncMusicCollapseMenuText();
             musicMenu.DropDownItems.Add(_musicCollapseItem);
-
-            _danceMenuItem = new Forms.ToolStripMenuItem(L10n.T("💃 放歌时宠物跳舞", "💃 Dance to Music")) { Checked = _settings.EnableMusicDance };
-            _danceMenuItem.Click += (s, a) =>
-            {
-                _settings.EnableMusicDance = !_settings.EnableMusicDance;
-                _danceMenuItem.Checked = _settings.EnableMusicDance;
-                _settings.Save();
-            };
-            musicMenu.DropDownItems.Add(_danceMenuItem);
-
-            _anyPlayerMenuItem = new Forms.ToolStripMenuItem(L10n.T("🌐 兼容浏览器/其他播放器 (Spotify等)", "🌐 Allow Browser / Spotify / Any SMTC")) { Checked = _settings.AllowAnyMediaPlayer };
-            _anyPlayerMenuItem.Click += (s, a) =>
-            {
-                _settings.AllowAnyMediaPlayer = !_settings.AllowAnyMediaPlayer;
-                _musicMonitor.AllowAnyMediaPlayer = _settings.AllowAnyMediaPlayer;
-                _anyPlayerMenuItem.Checked = _settings.AllowAnyMediaPlayer;
-                _settings.Save();
-            };
-            musicMenu.DropDownItems.Add(_anyPlayerMenuItem);
-
-            var barModeMenu = new Forms.ToolStripMenuItem(L10n.T("🎛️ 音乐组件显隐策略", "🎛️ Music Bar Visibility"));
-            string[] modeNames =
-            {
-                L10n.T("随音乐软件自动显隐 (推荐)", "Auto-show with Player (Recommended)"),
-                L10n.T("始终显示", "Always Visible"),
-                L10n.T("仅悬停时显示", "Show on Hover"),
-                L10n.T("彻底隐藏", "Hidden")
-            };
-            _musicBarModeItems = new Forms.ToolStripMenuItem[modeNames.Length];
-            for (int i = 0; i < modeNames.Length; i++)
-            {
-                int idx = i;
-                var mi = new Forms.ToolStripMenuItem(modeNames[i]) { Checked = (_settings.MusicBarMode == idx) };
-                mi.Click += (s, a) =>
-                {
-                    _settings.MusicBarMode = idx;
-                    _settings.Save();
-                    for (int k = 0; k < _musicBarModeItems.Length; k++) _musicBarModeItems[k].Checked = (k == idx);
-                };
-                _musicBarModeItems[i] = mi;
-                barModeMenu.DropDownItems.Add(mi);
-            }
-            musicMenu.DropDownItems.Add(barModeMenu);
             _trayMenu.Items.Add(musicMenu);
 
-            // 2. Dual-Work Synergy Theatre Scene Toggles
-            var theatreMenu = new Forms.ToolStripMenuItem(L10n.T("⚔️ 双开作战剧目 (轮播开关)", "⚔️ Co-Op Synergy Scenes"));
-            string[] sceneNames =
-            {
-                L10n.T("⚔️ 代码世界御敌作战 (盔甲+兵器打Bug)", "⚔️ Armored Bug Battle"),
-                L10n.T("🏗️ 联手像素建造工坊 (发射小火箭)", "🏗️ Pixel Rocket Workshop"),
-                L10n.T("🔮 黑曜魔法阵炼金召唤 (棱镜水晶)", "🔮 Obsidian Alchemy Circle"),
-                L10n.T("🏓 极限 Token 乒乓接力", "🏓 Token Ping-Pong Relay"),
-                L10n.T("💻 双核并排爆肝敲代码", "💻 Side-by-Side Coding"),
-                L10n.T("🌈 萌系叠叠乐 + 彩虹极光披风", "🌈 Playful Stacking + Cape")
-            };
-            _sceneToggleItems = new Forms.ToolStripMenuItem[sceneNames.Length];
-            for (int i = 0; i < sceneNames.Length; i++)
-            {
-                var sc = (SynergyScene)i;
-                var item = new Forms.ToolStripMenuItem(sceneNames[i]) { Checked = _settings.IsSceneEnabled(sc) };
-                item.Click += (s, a) =>
-                {
-                    _settings.ToggleScene(sc);
-                    _settings.Save();
-                    for (int k = 0; k < _sceneToggleItems.Length; k++)
-                        _sceneToggleItems[k].Checked = _settings.IsSceneEnabled((SynergyScene)k);
-                };
-                _sceneToggleItems[i] = item;
-                theatreMenu.DropDownItems.Add(item);
-            }
-            theatreMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-            _soloCompanionMenuItem = new Forms.ToolStripMenuItem(L10n.T("🤝 单助手伴跑组队 (仅装一个AI也触发双宠大戏)", "🤝 Solo Co-Pilot Mode (Auto team-up)"))
-            {
-                Checked = _settings.SoloCompanionMode
-            };
-            _soloCompanionMenuItem.Click += (s, a) =>
-            {
-                _settings.SoloCompanionMode = !_settings.SoloCompanionMode;
-                _soloCompanionMenuItem.Checked = _settings.SoloCompanionMode;
-                _settings.Save();
-            };
-            theatreMenu.DropDownItems.Add(_soloCompanionMenuItem);
-            _trayMenu.Items.Add(theatreMenu);
-
-            // 3. QQ & WeChat Foreground Dwell Settings
-            var guestMenu = new Forms.ToolStripMenuItem(L10n.T("🐧 QQ & 微信停留互动", "🐧 QQ & WeChat Dwell Visit"));
-            int[] dwellChoices = { 10, 15, 30, 0 };
-            string[] dwellLabels =
-            {
-                L10n.T("连续停留 10 秒触发", "Trigger after 10s"),
-                L10n.T("连续停留 15 秒触发 (默认)", "Trigger after 15s (Default)"),
-                L10n.T("连续停留 30 秒触发", "Trigger after 30s"),
-                L10n.T("关闭 QQ/微信互动", "Disabled")
-            };
-            _guestDwellItems = new Forms.ToolStripMenuItem[dwellChoices.Length];
-            for (int i = 0; i < dwellChoices.Length; i++)
-            {
-                int sec = dwellChoices[i];
-                var item = new Forms.ToolStripMenuItem(dwellLabels[i]) { Checked = (_settings.GuestTriggerSeconds == sec) };
-                item.Click += (s, a) =>
-                {
-                    _settings.GuestTriggerSeconds = sec;
-                    _presenceMonitor.TriggerSeconds = sec;
-                    _settings.Save();
-                    for (int k = 0; k < _guestDwellItems.Length; k++) _guestDwellItems[k].Checked = (dwellChoices[k] == sec);
-                };
-                _guestDwellItems[i] = item;
-                guestMenu.DropDownItems.Add(item);
-            }
-            _trayMenu.Items.Add(guestMenu);
-
-            // 3b. Gentle Health / Pomodoro Reminder Submenu
-            var healthMenu = new Forms.ToolStripMenuItem(L10n.T("💧 喝水护眼 / 🍅 番茄钟", "💧 Health & 🍅 Pomodoro"));
-            int[] healthChoices = { 25, 30, 45, 60, 0 };
-            string[] healthLabels =
-            {
-                L10n.T("每 25 分钟 (标准番茄钟)", "Every 25 min (Pomodoro)"),
-                L10n.T("每 30 分钟轻柔提醒", "Every 30 min"),
-                L10n.T("每 45 分钟轻柔提醒 (默认)", "Every 45 min (Default)"),
-                L10n.T("每 60 分钟轻柔提醒", "Every 60 min"),
-                L10n.T("关闭提醒", "Off")
-            };
-            _healthRemindItems = new Forms.ToolStripMenuItem[healthChoices.Length];
-            for (int i = 0; i < healthChoices.Length; i++)
-            {
-                int mins = healthChoices[i];
-                var item = new Forms.ToolStripMenuItem(healthLabels[i]) { Checked = (_settings.HealthRemindMinutes == mins) };
-                item.Click += (s, a) =>
-                {
-                    _settings.HealthRemindMinutes = mins;
-                    _healthRemindElapsedSec = 0;
-                    _settings.Save();
-                    for (int k = 0; k < _healthRemindItems.Length; k++) _healthRemindItems[k].Checked = (healthChoices[k] == mins);
-                };
-                _healthRemindItems[i] = item;
-                healthMenu.DropDownItems.Add(item);
-            }
-            healthMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-            var pomoItem = new Forms.ToolStripMenuItem(L10n.T("🍅 显示迷你番茄钟倒计时角标", "🍅 Show Mini Pomodoro Timer")) { Checked = _settings.EnablePomodoro };
-            pomoItem.Click += (s, a) =>
-            {
-                _settings.EnablePomodoro = !_settings.EnablePomodoro;
-                if (_settings.EnablePomodoro && _settings.HealthRemindMinutes <= 0) _settings.HealthRemindMinutes = 25;
-                _healthRemindElapsedSec = 0;
-                pomoItem.Checked = _settings.EnablePomodoro;
-                _settings.Save();
-            };
-            healthMenu.DropDownItems.Add(pomoItem);
-            healthMenu.DropDownItems.Add(L10n.T("✨ 立即试看提醒气泡", "✨ Test Reminder Banner"), null, (s, a) => TriggerHealthReminder());
-            _trayMenu.Items.Add(healthMenu);
-
-            // 4. Demo / Preview Mode Submenu
-            var demoMenu = new Forms.ToolStripMenuItem(L10n.T("🎭 动画点播 / 预览模式", "🎭 Preview / Demo Scenes"));
-            AddDemoItem(demoMenu, L10n.T("🟢 恢复实时监听 (默认)", "🟢 Back to Live Monitoring"),
+            var demoMenu = new Forms.ToolStripMenuItem(L10n.T("🎭 动画点播 / 预览", "🎭 Preview Scenes"));
+            AddDemoItem(demoMenu, L10n.T("🟢 恢复实时监听 (默认)", "🟢 Back to Live"),
                 () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.Live && !_engine.Theatre.ForcedScene.HasValue && !_musicMonitor.ForceDanceDemo && _presenceMonitor.DemoGuestOverride == GuestKind.None);
-
             demoMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-            AddDemoItem(demoMenu, L10n.T("⚔️ 预览：双开御敌作战 (穿盔甲打Bug)", "⚔️ Demo: Armored Bug Battle"),
+            AddDemoItem(demoMenu, L10n.T("🌟 四宠同台武装御敌 (猫+龙+蟹+鲸)", "🌟 All 4 Pets Bug Battle"),
+                () => SetPreview(DemoOverrideMode.AllFourWorking, SynergyScene.BugBattle, false, GuestKind.None),
+                () => _monitor.DemoMode == DemoOverrideMode.AllFourWorking && _engine.Theatre.ForcedScene == SynergyScene.BugBattle);
+            AddDemoItem(demoMenu, L10n.T("🗼 四宠叠叠乐高塔", "🗼 4-Pet Stacking Tower"),
+                () => SetPreview(DemoOverrideMode.AllFourWorking, SynergyScene.PlayfulStacking, false, GuestKind.None),
+                () => _monitor.DemoMode == DemoOverrideMode.AllFourWorking && _engine.Theatre.ForcedScene == SynergyScene.PlayfulStacking);
+            AddDemoItem(demoMenu, L10n.T("⚔️ 双宠御敌作战", "⚔️ Co-Op Bug Battle"),
                 () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.BugBattle, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.BugBattle);
-            AddDemoItem(demoMenu, L10n.T("🦀 预览：Claude 小螃蟹 + 白龙联手御敌", "🦀 Demo: Claude Crab + Dragon Battle"),
-                () => SetPreview(DemoOverrideMode.ClaudeWorking, SynergyScene.BugBattle, false, GuestKind.None),
-                () => _monitor.DemoMode == DemoOverrideMode.ClaudeWorking && _engine.Theatre.ForcedScene == SynergyScene.BugBattle);
-            AddDemoItem(demoMenu, L10n.T("🏗️ 预览：联手建造像素小火箭", "🏗️ Demo: Pixel Rocket Build"),
+            AddDemoItem(demoMenu, L10n.T("🏗️ 建造发射小火箭", "🏗️ Rocket Workshop"),
                 () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.RocketBuild, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.RocketBuild);
-            AddDemoItem(demoMenu, L10n.T("🔮 预览：黑曜魔法阵炼金召唤", "🔮 Demo: Obsidian Alchemy"),
+            AddDemoItem(demoMenu, L10n.T("🔮 黑曜魔法阵炼金", "🔮 Obsidian Alchemy"),
                 () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.ObsidianAlchemy, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.ObsidianAlchemy);
-            AddDemoItem(demoMenu, L10n.T("🏓 预览：极限 Token 乒乓接力", "🏓 Demo: Token Ping-Pong"),
+            AddDemoItem(demoMenu, L10n.T("🏓 Token 乒乓接力", "🏓 Token Ping-Pong"),
                 () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.TokenPingPong, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.TokenPingPong);
-            AddDemoItem(demoMenu, L10n.T("💻 预览：双核并排爆肝", "💻 Demo: Side-by-Side Coding"),
-                () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.SideBySideCoding, false, GuestKind.None),
-                () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.SideBySideCoding);
-            AddDemoItem(demoMenu, L10n.T("🌈 预览：萌系叠叠乐", "🌈 Demo: Playful Stacking"),
-                () => SetPreview(DemoOverrideMode.BothWorking, SynergyScene.PlayfulStacking, false, GuestKind.None),
-                () => _monitor.DemoMode == DemoOverrideMode.BothWorking && _engine.Theatre.ForcedScene == SynergyScene.PlayfulStacking);
-
             demoMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-            AddDemoItem(demoMenu, L10n.T("🐧 预览：召唤 QQ 小企鹅互动", "🐧 Demo: QQ Penguin Visit"),
-                () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.QQPenguin),
-                () => _presenceMonitor.DemoGuestOverride == GuestKind.QQPenguin);
-            AddDemoItem(demoMenu, L10n.T("💬 预览：召唤微信小绿泡互动", "💬 Demo: WeChat Bubble Visit"),
-                () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.WeChatBubble),
-                () => _presenceMonitor.DemoGuestOverride == GuestKind.WeChatBubble);
-            AddDemoItem(demoMenu, L10n.T("🎵 预览：音乐节拍热舞", "🎵 Demo: Music Beat Dance"),
+            AddDemoItem(demoMenu, L10n.T("🎵 音乐节拍热舞", "🎵 Music Beat Dance"),
                 () => SetPreview(DemoOverrideMode.Live, null, true, GuestKind.None),
                 () => _musicMonitor.ForceDanceDemo);
-            AddDemoItem(demoMenu, L10n.T("❗ 预览：Codex 等待审批提醒", "❗ Demo: Approval Alert"),
+            AddDemoItem(demoMenu, L10n.T("🐧 召唤 QQ 小企鹅", "🐧 QQ Penguin Visit"),
+                () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.QQPenguin),
+                () => _presenceMonitor.DemoGuestOverride == GuestKind.QQPenguin);
+            AddDemoItem(demoMenu, L10n.T("💬 召唤微信双气泡", "💬 WeChat Bubble Visit"),
+                () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.WeChatBubble),
+                () => _presenceMonitor.DemoGuestOverride == GuestKind.WeChatBubble);
+            AddDemoItem(demoMenu, L10n.T("❗ 等待审批提醒", "❗ Approval Alert"),
                 () => SetPreview(DemoOverrideMode.CodexNeedsAttention, null, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.CodexNeedsAttention);
             _trayMenu.Items.Add(demoMenu);
 
-            // 5. Pixel Scale & Position Presets
-            var scaleMenu = new Forms.ToolStripMenuItem(L10n.T("🔍 像素缩放倍率", "🔍 Pixel Scale"));
-            foreach (int sc in new[] { 2, 3, 4, 5 })
-            {
-                int captured = sc;
-                var item = new Forms.ToolStripMenuItem(sc + "x" + (sc == 4 ? L10n.T(" (推荐)", " (Default)") : ""))
-                {
-                    Checked = (_settings.PixelScale == sc)
-                };
-                item.Click += (s, a) =>
-                {
-                    _settings.PixelScale = captured;
-                    _settings.Save();
-                    _engine.ResizeForScale(captured, false);
-                    Width = _engine.StageWidth;
-                    Height = _engine.StageHeight;
-                    ApplyWindowDockPosition();
-                    foreach (Forms.ToolStripMenuItem sub in scaleMenu.DropDownItems)
-                        sub.Checked = sub.Text.StartsWith(captured + "x");
-                };
-                scaleMenu.DropDownItems.Add(item);
-            }
-            _trayMenu.Items.Add(scaleMenu);
-
-            var dockMenu = new Forms.ToolStripMenuItem(L10n.T("📍 桌面位置预设 (也可直接拖动)", "📍 Position Presets (or Drag)"));
+            var dockMenu = new Forms.ToolStripMenuItem(L10n.T("📍 桌面位置", "📍 Position"));
             dockMenu.DropDownItems.Add(L10n.T("↗ 桌面右上角", "↗ Top Right"), null, (s, a) => SetAnchor(DockAnchor.TopRight));
             dockMenu.DropDownItems.Add(L10n.T("↖ 桌面左上角", "↖ Top Left"), null, (s, a) => SetAnchor(DockAnchor.TopLeft));
             dockMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
@@ -1483,9 +1240,7 @@ namespace AiDesktopPets
                     {
                         cur = 0;
                         for (int idx = 0; idx < screens.Length; idx++)
-                        {
                             if (screens[idx].Primary) { cur = idx; break; }
-                        }
                     }
                     _settings.MonitorIndex = (cur + 1) % screens.Length;
                     if (_settings.AnchorMode == (int)DockAnchor.Custom) _settings.AnchorMode = (int)DockAnchor.TopRight;
@@ -1495,69 +1250,16 @@ namespace AiDesktopPets
             });
             _trayMenu.Items.Add(dockMenu);
 
-            // Language quick switch
-            var langMenu = new Forms.ToolStripMenuItem("🌐 语言 / Language");
-            string[] langNames = { L10n.T("跟随系统 (Auto)", "Auto (System)"), "简体中文", "English" };
-            for (int i = 0; i < langNames.Length; i++)
-            {
-                int captured = i;
-                var li = new Forms.ToolStripMenuItem(langNames[i]) { Checked = (_settings.LanguageMode == i) };
-                li.Click += (s, a) =>
-                {
-                    _settings.LanguageMode = captured;
-                    _settings.Save();
-                    L10n.Apply((AppLanguage)captured);
-                    RebuildTrayMenu();
-                    UpdateTrayTooltipAndStatus();
-                };
-                langMenu.DropDownItems.Add(li);
-            }
-            _trayMenu.Items.Add(langMenu);
             _trayMenu.Items.Add(new Forms.ToolStripSeparator());
 
-            _auraMenuItem = new Forms.ToolStripMenuItem(L10n.T("✨ 显示脚底光环特效", "✨ Floor Aura Glow")) { Checked = _settings.ShowAura };
-            _auraMenuItem.Click += (s, a) => { _settings.ShowAura = !_settings.ShowAura; _auraMenuItem.Checked = _settings.ShowAura; _settings.Save(); };
+            // 3. Dedicated Windows (Preferences & Stats) + 1-click Anti-Misclick + Exit
+            _trayMenu.Items.Add(L10n.T("⚙️ 偏好设置 (阵容/衣橱/剧场/系统)...", "⚙️ Preferences..."), null, (s, a) => OpenSettingsWindow());
+            _trayMenu.Items.Add(L10n.T("📊 今日战报与体检...", "📊 Stats & Diagnostics..."), null, (s, a) => OpenStatsWindow());
 
-            _badgeMenuItem = new Forms.ToolStripMenuItem(L10n.T("💬 显示头顶状态图标", "💬 Status Badges")) { Checked = _settings.ShowStatusBadges };
-            _badgeMenuItem.Click += (s, a) => { _settings.ShowStatusBadges = !_settings.ShowStatusBadges; _badgeMenuItem.Checked = _settings.ShowStatusBadges; _settings.Save(); };
-
-            _topmostMenuItem = new Forms.ToolStripMenuItem(L10n.T("📌 始终置顶", "📌 Always on Top")) { Checked = _settings.Topmost };
-            _topmostMenuItem.Click += (s, a) => { _settings.Topmost = !_settings.Topmost; Topmost = _settings.Topmost; _topmostMenuItem.Checked = _settings.Topmost; _settings.Save(); };
-
-            _clickThroughMenuItem = new Forms.ToolStripMenuItem(L10n.T("👻 点击穿透 (防误触)", "👻 Click-Through Mode")) { Checked = _settings.ClickThrough };
+            _clickThroughMenuItem = new Forms.ToolStripMenuItem(L10n.T("👻 点击穿透 (防误触)", "👻 Click-Through")) { Checked = _settings.ClickThrough };
             _clickThroughMenuItem.Click += (s, a) => { _settings.ClickThrough = !_settings.ClickThrough; _clickThroughMenuItem.Checked = _settings.ClickThrough; _settings.Save(); };
+            _trayMenu.Items.Add(_clickThroughMenuItem);
 
-            _fullscreenPauseMenuItem = new Forms.ToolStripMenuItem(L10n.T("🎮 全屏自动隐藏省电", "🎮 Fullscreen Auto-Hide")) { Checked = _settings.AutoHideFullscreen };
-            _fullscreenPauseMenuItem.Click += (s, a) =>
-            {
-                _settings.AutoHideFullscreen = !_settings.AutoHideFullscreen;
-                _fullscreenPauseMenuItem.Checked = _settings.AutoHideFullscreen;
-                if (!_settings.AutoHideFullscreen && _pausedForFullscreen)
-                {
-                    _pausedForFullscreen = false;
-                    Visibility = Visibility.Visible;
-                    _timer.Interval = TimeSpan.FromMilliseconds(33);
-                    _lastTickSeconds = _clock.Elapsed.TotalSeconds;
-                }
-                _settings.Save();
-            };
-
-            _autoStartMenuItem = new Forms.ToolStripMenuItem(L10n.T("🚀 开机自动启动", "🚀 Launch at Startup")) { Checked = IsAutoStartEnabled() };
-            _autoStartMenuItem.Click += (s, a) => { SetAutoStart(!IsAutoStartEnabled()); _autoStartMenuItem.Checked = IsAutoStartEnabled(); };
-
-            _trayMenu.Items.AddRange(new Forms.ToolStripItem[]
-            {
-                _auraMenuItem, _badgeMenuItem, _topmostMenuItem, _clickThroughMenuItem, _fullscreenPauseMenuItem, _autoStartMenuItem
-            });
-
-            _trayMenu.Items.Add(new Forms.ToolStripSeparator());
-
-            var hooksMenu = new Forms.ToolStripMenuItem(L10n.T("🔧 Hooks 监听配置", "🔧 Hooks Configuration"));
-            hooksMenu.DropDownItems.Add(L10n.T("安装 / 更新 Antigravity + Codex + Claude Hooks", "Install / Update Hooks (Agy + Codex + Claude)"), null, (s, a) => RunCompanionScript("install-hooks.ps1"));
-            hooksMenu.DropDownItems.Add(L10n.T("卸载 Hooks (恢复原配置)", "Uninstall Hooks (Restore Backups)"), null, (s, a) => RunCompanionScript("uninstall-hooks.ps1"));
-            _trayMenu.Items.Add(hooksMenu);
-
-            _trayMenu.Items.Add(L10n.T("🔄 检查新版本 (手动)", "🔄 Check for Updates"), null, (s, a) => TriggerManualUpdateCheck());
             _trayMenu.Items.Add(new Forms.ToolStripSeparator());
             _trayMenu.Items.Add(L10n.T("❌ 退出桌宠", "❌ Exit"), null, (s, a) => Close());
 
@@ -1602,18 +1304,25 @@ namespace AiDesktopPets
 
         private void UpdateTrayTooltipAndStatus()
         {
-            string lText = L10n.ShortState(_leftSnap.Activity);
-            string rText = L10n.ShortState(_rightSnap.Activity);
-            string lLabel = L10n.AgentEmoji(_leftSnap.Kind) + " " + L10n.AgentShortLabel(_leftSnap.Kind);
-            string rLabel = L10n.AgentEmoji(_rightSnap.Kind) + " " + L10n.AgentShortLabel(_rightSnap.Kind);
+            var snaps = _engine.ActiveSnapshots;
             string modeTag = (_monitor.DemoMode == DemoOverrideMode.Live && !_musicMonitor.ForceDanceDemo && _presenceMonitor.DemoGuestOverride == GuestKind.None) ? "" : L10n.T(" [预览]", " [Demo]");
-            string extra = _engine.IsDualSynergy ? L10n.T(" ⚔️联手作战", " ⚔️Co-Op") : (_engine.IsMusicDancing ? L10n.T(" 🎵热舞", " 🎵Dance") : "");
+            string extra = _engine.IsDualSynergy ? L10n.T(" ⚔️作战", " ⚔️Co-Op") : (_engine.IsMusicDancing ? L10n.T(" 🎵热舞", " 🎵Dance") : "");
 
-            if (_statusMenuItem != null)
+            var statusParts = new System.Text.StringBuilder();
+            var tipParts = new System.Text.StringBuilder("AI Pets ");
+            for (int i = 0; i < snaps.Count; i++)
             {
-                _statusMenuItem.Text = string.Format("{0}:{1} ({2}) | {3}:{4} ({5}){6}",
-                    lLabel, lText, _leftSnap.Channel, rLabel, rText, _rightSnap.Channel, modeTag);
+                var sn = snaps[i];
+                if (i > 0) { statusParts.Append(" | "); tipParts.Append(' '); }
+                string st = L10n.ShortState(sn.Activity);
+                statusParts.Append(L10n.AgentEmoji(sn.Kind)).Append(L10n.AgentShortLabel(sn.Kind)).Append(':').Append(st);
+                if (snaps.Count <= 2) statusParts.Append(" (").Append(sn.Channel).Append(')');
+                tipParts.Append(L10n.AgentShortLabel(sn.Kind)).Append(':').Append(st);
             }
+            statusParts.Append(modeTag);
+            tipParts.Append(extra).Append(modeTag);
+
+            if (_statusMenuItem != null) _statusMenuItem.Text = statusParts.ToString();
             if (_musicStatusMenuItem != null)
             {
                 if (!_musicSnap.IsAppRunning)
@@ -1640,9 +1349,7 @@ namespace AiDesktopPets
                 _musicPlayPauseItem.Text = _musicSnap.IsPlaying ? L10n.T("⏸ 暂停播放", "⏸ Pause") : L10n.T("▶ 继续播放", "▶ Play");
             }
 
-            string tip = string.Format("AI Pets {0}:{1} {2}:{3}{4}{5}",
-                L10n.AgentShortLabel(_leftSnap.Kind), lText,
-                L10n.AgentShortLabel(_rightSnap.Kind), rText, extra, modeTag);
+            string tip = tipParts.ToString();
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             if (_trayIcon != null) _trayIcon.Text = tip;
         }
@@ -1811,17 +1518,17 @@ namespace AiDesktopPets
                 RenderPreviewPanel(dc, w + 12, 0, PetActivity.Working, PetActivity.Working, SynergyScene.RocketBuild, neteaseMusic, false, GuestKind.None, 6.2,
                     "2. Rocket Build + NetEase Bar");
 
-                // Row 1: Pink Bow + Sakura Macaron Aura + Strawberry Snack | Claude Orange Crab + Codex Dragon Bug Battle!
+                // Row 1: Pink Bow + Sakura Macaron Aura + Strawberry Snack | Claude Orange Crab + DeepSeek Blue Whale Ping-Pong!
                 RenderPreviewPanel(dc, 0, h + 10, PetActivity.Idle, PetActivity.Idle, null, neteaseMusic, false, GuestKind.None, 2.0,
                     "3. Pink Bow + Sakura + Snack", AccessoryStyle.PinkBow, AuraTheme.SakuraMacaron, SnackKind.Strawberry);
                 RenderPreviewPanel(dc, w + 12, h + 10, PetActivity.Working, PetActivity.Working, SynergyScene.TokenPingPong, sodaMusic, true, GuestKind.None, 2.4,
-                    "4. Claude Crab + Dragon Ping-Pong", AccessoryStyle.SproutFlower, AuraTheme.ObsidianClassic, SnackKind.None, AgentKind.Claude, AgentKind.Codex);
+                    "4. Claude Crab + DeepSeek Whale", AccessoryStyle.SproutFlower, AuraTheme.ObsidianClassic, SnackKind.None, AgentKind.Claude, AgentKind.DeepSeek);
 
                 // Row 2: QQ Penguin + Mini Crown (Music Closed -> Hidden) | WeChat Twin-Bubble + BUSY Sign
                 RenderPreviewPanel(dc, 0, (h + 10) * 2, PetActivity.Idle, PetActivity.Idle, null, closedMusic, false, GuestKind.QQPenguin, 3.2,
                     "5. QQ Penguin + Crown (Hidden)", AccessoryStyle.MiniCrown, AuraTheme.ObsidianClassic, SnackKind.None);
                 RenderPreviewPanel(dc, w + 12, (h + 10) * 2, PetActivity.Working, PetActivity.Idle, null, neteaseMusic, true, GuestKind.WeChatBubble, 3.2,
-                    "6. WeChat Twin-Bubble + BUSY");
+                    "6. WeChat Twin-Bubble + BUSY", AccessoryStyle.None, AuraTheme.ObsidianClassic, SnackKind.None, AgentKind.DeepSeek, AgentKind.Codex);
             }
 
             var rtb = new RenderTargetBitmap(totalW, totalH, 96, 96, PixelFormats.Pbgra32);
@@ -1837,7 +1544,7 @@ namespace AiDesktopPets
 
         /// <summary>
         /// Exports crisp infinitely looping GIF89a demos directly using WPF's built-in GifBitmapEncoder (zero ffmpeg!).
-        /// Generates docs/demo-battle.gif (Cat + Dragon Bug Battle) and docs/demo-crab-dance.gif (Claude Crab + Dragon Sakura Dance &amp; Snack).
+        /// Generates docs/demo-battle.gif (ALL 4 Pets Knight Squad Bug Battle!) and docs/demo-crab-dance.gif (Claude Crab + DeepSeek Whale Dance &amp; Snack!).
         /// </summary>
         public static void RenderDemoGifs(string outputDir)
         {
@@ -1858,25 +1565,25 @@ namespace AiDesktopPets
 
             ExportLoopingGif(
                 Path.Combine(outputDir, "demo-battle.gif"),
-                AgentKind.Antigravity, AgentKind.Codex,
-                PetActivity.Working, PetActivity.Working,
+                new[] { AgentKind.Antigravity, AgentKind.Codex, AgentKind.Claude, AgentKind.DeepSeek },
+                PetActivity.Working,
                 SynergyScene.BugBattle, sodaMusic, true,
                 AccessoryStyle.None, AuraTheme.ObsidianClassic, SnackKind.None,
-                false, 36, 0.07, 7, "v2.3 Co-Op Bug Battle");
+                false, 36, 0.07, 7, "v2.4 All-4 Squad: Cat + Dragon + Crab + Whale");
 
             ExportLoopingGif(
                 Path.Combine(outputDir, "demo-crab-dance.gif"),
-                AgentKind.Claude, AgentKind.Codex,
-                PetActivity.Idle, PetActivity.Idle,
+                new[] { AgentKind.Claude, AgentKind.DeepSeek },
+                PetActivity.Idle,
                 null, neteaseMusic, false,
                 AccessoryStyle.PinkBow, AuraTheme.SakuraMacaron, SnackKind.Strawberry,
-                true, 40, 0.075, 8, "Claude Crab + Dragon · Dance & Snack");
+                true, 40, 0.075, 8, "Claude Crab + DeepSeek Whale · Dance & Snack");
         }
 
         private static void ExportLoopingGif(
             string outputGifPath,
-            AgentKind leftKind, AgentKind rightKind,
-            PetActivity leftAct, PetActivity rightAct,
+            AgentKind[] kinds,
+            PetActivity act,
             SynergyScene? forcedScene, MusicSnapshot music, bool collapsedBar,
             AccessoryStyle accessory, AuraTheme auraTheme, SnackKind snack,
             bool enableDance, int frameCount, double dt, ushort delayCentisec, string caption)
@@ -1896,10 +1603,13 @@ namespace AiDesktopPets
             var eng = new StageEngine(settings.PixelScale);
             eng.Theatre.ForcedScene = forcedScene;
 
-            var left = new AgentSnapshot { Kind = leftKind, Activity = leftAct, ProcessRunning = true, CurrentTool = "edit_file" };
-            var right = new AgentSnapshot { Kind = rightKind, Activity = rightAct, ProcessRunning = true, CurrentTool = "apply_patch" };
+            var roster = new System.Collections.Generic.List<AgentSnapshot>();
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                roster.Add(new AgentSnapshot { Kind = kinds[i], Activity = act, ProcessRunning = true, CurrentTool = "work" });
+            }
             var guest = new GuestSnapshot { ActiveGuest = GuestKind.None };
-            eng.ApplySnapshots(left, right, music, guest);
+            eng.ApplyActiveRoster(roster, music, guest, settings.PixelScale);
 
             // Warm up stage so pets are already in battle formation / groove
             for (int w = 0; w < 22; w++) eng.Update(0.05, settings);

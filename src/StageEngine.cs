@@ -32,14 +32,28 @@ namespace AiDesktopPets
     }
 
     /// <summary>
-    /// Orchestrates Antigravity Purple Cat, Codex White Dragon, 6-scene SynergyTheatre,
-    /// Smart Solo Co-Pilot Companion mode, Interactive Snack Feeding, Wardrobe Accessories,
-    /// Aura Themes, QQ/WeChat foreground guest companions, dancing animations, and the dynamic Music widget!
+    /// Dynamic 1..4 pet stage engine supporting Antigravity Cat, Codex Dragon, Claude Crab, and DeepSeek Whale!
+    /// Pre-allocates all 4 PetEntity instances once at startup (zero per-frame heap allocations).
+    /// Automatically widens the stage cleanly when 3 or 4 AI tools are active simultaneously!
     /// </summary>
     public class StageEngine
     {
-        public PetEntity Cat { get; private set; }
-        public PetEntity Dragon { get; private set; }
+        // Pre-allocated pool indexed by (int)AgentKind (0..3) — zero GC pressure when roster changes!
+        private readonly PetEntity[] _petPool = new PetEntity[4];
+        private readonly List<PetEntity> _activePets = new List<PetEntity>(4);
+        private readonly List<AgentSnapshot> _activeSnaps = new List<AgentSnapshot>(4);
+        private readonly double?[] _targetXs = new double?[4];
+        private readonly bool?[] _faceRights = new bool?[4];
+        private readonly PetEntity[] _drawOrderBuf = new PetEntity[4];
+        private int _configuredSlotCount = 2;
+        private int _currentPixelScale = 4;
+
+        public IList<PetEntity> ActivePets { get { return _activePets; } }
+        public IList<AgentSnapshot> ActiveSnapshots { get { return _activeSnaps; } }
+        public int ActivePetCount { get { return _activePets.Count; } }
+        public PetEntity Cat { get { return _activePets.Count > 0 ? _activePets[0] : _petPool[0]; } }
+        public PetEntity Dragon { get { return _activePets.Count > 1 ? _activePets[1] : Cat; } }
+
         public SynergyTheatre Theatre { get; private set; }
         public double StageWidth { get; private set; }
         public double StageHeight { get; private set; }
@@ -60,7 +74,7 @@ namespace AiDesktopPets
         public Rect MiniMusicRect { get; private set; }
         public MusicButtonHit HoveredMusicBtn { get; set; }
 
-        // Smart Solo Co-Pilot Companion state
+        // Smart Solo Co-Pilot Companion state (for 2-pet stages where only 1 AI is running)
         private double _soloBusyElapsed;
         private double _soloCheerTimer;
         private int _soloCheerCount;
@@ -74,12 +88,11 @@ namespace AiDesktopPets
         private double _snackCrumbTimer;
         private int _lastSnackBiteStage = -1;
 
-        // Cached active aura theme for helper bursts triggered outside Update/Render
         private AuraTheme _currentTheme = AuraTheme.ObsidianClassic;
 
         // Guest companion (QQ Penguin / WeChat Green Bubble) visual state
         private GuestKind _renderedGuest = GuestKind.None;
-        private double _guestPresence; // 0 = offstage, 1 = fully onstage
+        private double _guestPresence;
         private double _guestX;
         private double _guestInteractTimer;
         private bool _guestLeaving;
@@ -87,7 +100,7 @@ namespace AiDesktopPets
         private double _particleEmitTimer;
         private double _musicNoteTimer;
         private double _sleepParticleTimer;
-        private const int MaxParticles = 48;
+        private const int MaxParticles = 56;
         private readonly List<PixelParticle> _particles = new List<PixelParticle>(64);
         private readonly Random _rng = new Random();
 
@@ -106,28 +119,16 @@ namespace AiDesktopPets
         private string _cachedPomoText;
         private FormattedText _cachedPomoFt;
 
-        private AgentSnapshot _agySnap = new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Idle };
-        private AgentSnapshot _codexSnap = new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Idle };
         private MusicSnapshot _musicSnap = new MusicSnapshot { AppName = "汽水音乐", PlayerKind = MusicPlayerKind.SodaMusic };
         private GuestSnapshot _guestSnap = new GuestSnapshot { ActiveGuest = GuestKind.None };
 
-        // Aura theme palettes
-        private static readonly Color ObsidianCatAura    = Color.FromRgb(162, 134, 255); // #A286FF
-        private static readonly Color ObsidianDragonAura = Color.FromRgb(255, 206, 108); // #FFCE6C
-        private static readonly Color ObsidianCrabAura   = Color.FromRgb(242, 132, 94);  // #F2845E
-        private static readonly Color ObsidianAccent     = Color.FromRgb(94, 234, 212);  // #5EEAD4
-
-        private static readonly Color SakuraCatAura      = Color.FromRgb(255, 148, 194); // #FF94C2
-        private static readonly Color SakuraDragonAura   = Color.FromRgb(255, 200, 150); // #FFC896
-        private static readonly Color SakuraCrabAura     = Color.FromRgb(255, 156, 136); // #FF9C88
-        private static readonly Color SakuraAccent       = Color.FromRgb(148, 242, 220); // #94F2DC
-
+        private static readonly Color ObsidianAccent     = Color.FromRgb(94, 234, 212);
+        private static readonly Color SakuraAccent       = Color.FromRgb(148, 242, 220);
         private static readonly Color AlertAura          = Color.FromRgb(255, 118, 96);
 
-        // Dynamic music player accent colors
-        private static readonly Color NetEaseRed         = Color.FromRgb(255, 107, 129); // #FF6B81
-        private static readonly Color QQMusicEmerald     = Color.FromRgb(49, 194, 124);  // #31C27C
-        private static readonly Color SodaMint           = Color.FromRgb(94, 234, 212);  // #5EEAD4
+        private static readonly Color NetEaseRed         = Color.FromRgb(255, 107, 129);
+        private static readonly Color QQMusicEmerald     = Color.FromRgb(49, 194, 124);
+        private static readonly Color SodaMint           = Color.FromRgb(94, 234, 212);
 
         private static readonly Color SnackHeartPink     = Color.FromRgb(255, 138, 186);
         private static readonly Color SnackTextPink      = Color.FromRgb(255, 182, 216);
@@ -146,23 +147,7 @@ namespace AiDesktopPets
 
         public static Color GetAuraColorFor(AgentKind kind, AuraTheme theme)
         {
-            switch (kind)
-            {
-                case AgentKind.Antigravity: return (theme == AuraTheme.SakuraMacaron) ? SakuraCatAura : ObsidianCatAura;
-                case AgentKind.Claude:      return (theme == AuraTheme.SakuraMacaron) ? SakuraCrabAura : ObsidianCrabAura;
-                case AgentKind.Codex:
-                default:                    return (theme == AuraTheme.SakuraMacaron) ? SakuraDragonAura : ObsidianDragonAura;
-            }
-        }
-
-        public static Color GetCatAuraColor(AuraTheme theme)
-        {
-            return (theme == AuraTheme.SakuraMacaron) ? SakuraCatAura : ObsidianCatAura;
-        }
-
-        public static Color GetDragonAuraColor(AuraTheme theme)
-        {
-            return (theme == AuraTheme.SakuraMacaron) ? SakuraDragonAura : ObsidianDragonAura;
+            return AgentRegistry.GetAuraColor(kind, theme);
         }
 
         public static Color GetThemeAccentColor(AuraTheme theme)
@@ -175,34 +160,51 @@ namespace AiDesktopPets
             if (_musicSnap == null) return SodaMint;
             switch (_musicSnap.PlayerKind)
             {
-                case MusicPlayerKind.NetEaseCloudMusic:
-                    return NetEaseRed;
-                case MusicPlayerKind.QQMusic:
-                    return QQMusicEmerald;
+                case MusicPlayerKind.NetEaseCloudMusic: return NetEaseRed;
+                case MusicPlayerKind.QQMusic:           return QQMusicEmerald;
                 case MusicPlayerKind.SodaMusic:
-                default:
-                    return SodaMint;
+                default:                                return SodaMint;
             }
         }
 
         public StageEngine(int pixelScale)
         {
             Theatre = new SynergyTheatre();
-            ResizeForScale(pixelScale, true);
+            for (int i = 0; i < 4; i++)
+            {
+                _petPool[i] = new PetEntity((AgentKind)i, 80 + i * 60, 101 + i * 101, i);
+            }
+            _activePets.Add(_petPool[(int)AgentKind.Antigravity]);
+            _activePets.Add(_petPool[(int)AgentKind.Codex]);
+            _activeSnaps.Add(new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Idle });
+            _activeSnaps.Add(new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Idle });
+
+            ResizeForScale(pixelScale, true, 2);
         }
 
-        public void ResizeForScale(int pixelScale, bool resetPositions)
+        public static double ComputeStageWidth(int pixelScale, int petCount)
         {
             double s = pixelScale;
-            // Generous symmetrical stage for Bug Battle flanks, Guest visits, and collapsible music bar
-            StageWidth = Math.Max(268.0, Math.Round(72.0 * s));
-            double petAreaH = Math.Round(31.0 * s);
+            if (petCount >= 4) return Math.Max(460.0, Math.Round(122.0 * s));
+            if (petCount == 3) return Math.Max(364.0, Math.Round(96.0 * s));
+            return Math.Max(268.0, Math.Round(72.0 * s));
+        }
+
+        public void ResizeForScale(int pixelScale, bool resetPositions, int slotCount = -1)
+        {
+            _currentPixelScale = pixelScale;
+            if (slotCount < 1) slotCount = Math.Max(2, _activePets.Count);
+            _configuredSlotCount = Math.Max(2, Math.Min(4, slotCount));
+
+            double s = pixelScale;
+            StageWidth = ComputeStageWidth(pixelScale, _configuredSlotCount);
+            // Extra vertical headroom when 3-4 pets stack into a tower!
+            double petAreaH = Math.Round((_configuredSlotCount >= 4 ? 36.0 : 31.0) * s);
             double barReserve = 34.0;
             StageHeight = petAreaH + barReserve;
             FloorY = petAreaH - Math.Round(2.5 * s);
 
-            // Expanded Obsidian music bar right below pets
-            double barW = Math.Min(StageWidth - 12.0, Math.Max(240.0, StageWidth * 0.90));
+            double barW = Math.Min(StageWidth - 12.0, Math.Max(240.0, Math.Min(330.0, StageWidth * 0.90)));
             double barH = 26.0;
             double barX = Math.Round((StageWidth - barW) * 0.5);
             double barY = Math.Round(FloorY + 6.0);
@@ -217,19 +219,16 @@ namespace AiDesktopPets
             PlayBtnRect     = new Rect(NextBtnRect.Left - btnW - 2.0, btnY, btnW, btnH);
             PrevBtnRect     = new Rect(PlayBtnRect.Left - btnW - 2.0, btnY, btnW, btnH);
 
-            // Collapsed compact Pixel Music-Note Cube tucked cleanly at bottom-right beside pets!
             MiniMusicRect = new Rect(Math.Round(barX + barW - 25.0), Math.Round(barY + 1.0), 24.0, 24.0);
 
-            // Pre-freeze track title clip rect so RenderMusicBar allocates zero geometries per frame!
             double textLeft = MusicBarRect.Left + 23.0;
             double textMaxW = Math.Max(30.0, PrevBtnRect.Left - textLeft - 4.0);
             _trackClipGeo = new RectangleGeometry(new Rect(textLeft, MusicBarRect.Top + 2.0, textMaxW, MusicBarRect.Height - 4.0));
             _trackClipGeo.Freeze();
 
-            if (resetPositions || Cat == null || Dragon == null)
+            if (resetPositions)
             {
-                Cat = new PetEntity(AgentKind.Antigravity, StageWidth * 0.28, 101, 0);
-                Dragon = new PetEntity(AgentKind.Codex, StageWidth * 0.72, 202, 1);
+                PlaceActivePetsInLanes(s);
                 _guestX = StageWidth * 0.5;
             }
             else
@@ -238,26 +237,94 @@ namespace AiDesktopPets
             }
         }
 
-        public void ApplySnapshots(AgentSnapshot leftSnap, AgentSnapshot rightSnap, MusicSnapshot music, GuestSnapshot guest)
+        private void PlaceActivePetsInLanes(double s)
         {
-            _agySnap = leftSnap ?? new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Offline };
-            _codexSnap = rightSnap ?? new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Offline };
-            if (Cat != null) Cat.SetKind(_agySnap.Kind);
-            if (Dragon != null) Dragon.SetKind(_codexSnap.Kind);
-            _musicSnap = music ?? new MusicSnapshot { AppName = L10n.T("音乐", "Music"), PlayerKind = MusicPlayerKind.SodaMusic };
-            _guestSnap = guest ?? new GuestSnapshot { ActiveGuest = GuestKind.None };
+            int n = Math.Max(1, _activePets.Count);
+            double minX = 9.5 * s;
+            double maxX = StageWidth - 9.5 * s;
+            double span = Math.Max(10.0, maxX - minX);
+            for (int i = 0; i < _activePets.Count; i++)
+            {
+                double laneCenter = minX + span * (i + 0.5) / n;
+                _activePets[i].X = laneCenter;
+                _activePets[i].FacingRight = (i < n / 2);
+            }
         }
 
         /// <summary>
-        /// Music module (either expanded bar OR collapsed pixel note cube) is shown ONLY when Soda Music is open
-        /// (unless user explicitly chose Always visible in menu). Closing Soda Music automatically hides it!
+        /// Backward-compatible 2-pet helper (used by preview panels).
         /// </summary>
+        public void ApplySnapshots(AgentSnapshot leftSnap, AgentSnapshot rightSnap, MusicSnapshot music, GuestSnapshot guest)
+        {
+            var list = new List<AgentSnapshot>(2)
+            {
+                leftSnap ?? new AgentSnapshot { Kind = AgentKind.Antigravity, Activity = PetActivity.Offline },
+                rightSnap ?? new AgentSnapshot { Kind = AgentKind.Codex, Activity = PetActivity.Offline }
+            };
+            ApplyActiveRoster(list, music, guest, _currentPixelScale);
+        }
+
+        /// <summary>
+        /// Updates the live 1..4 pet roster dynamically. Returns true if stage dimensions changed!
+        /// </summary>
+        public bool ApplyActiveRoster(IList<AgentSnapshot> rosterSnaps, MusicSnapshot music, GuestSnapshot guest, int pixelScale)
+        {
+            _musicSnap = music ?? new MusicSnapshot { AppName = L10n.T("音乐", "Music"), PlayerKind = MusicPlayerKind.SodaMusic };
+            _guestSnap = guest ?? new GuestSnapshot { ActiveGuest = GuestKind.None };
+
+            if (rosterSnaps == null || rosterSnaps.Count == 0) return false;
+
+            int prevCount = _activePets.Count;
+            int prevMask = 0;
+            for (int i = 0; i < _activePets.Count; i++) prevMask |= (1 << (int)_activePets[i].Kind);
+
+            int newCount = Math.Min(4, rosterSnaps.Count);
+            int targetSlotBucket = Math.Max(2, newCount);
+            bool sizeChanged = (targetSlotBucket != _configuredSlotCount) || (pixelScale != _currentPixelScale);
+
+            _activePets.Clear();
+            _activeSnaps.Clear();
+            for (int i = 0; i < newCount; i++)
+            {
+                var snap = rosterSnaps[i];
+                var pet = _petPool[(int)snap.Kind];
+                pet.SlotIndex = i;
+                _activePets.Add(pet);
+                _activeSnaps.Add(snap);
+            }
+
+            if (sizeChanged)
+            {
+                ResizeForScale(pixelScale, false, targetSlotBucket);
+            }
+
+            // If a brand-new pet joined the stage, place it cleanly into its new lane with a happy pop-in!
+            double s = pixelScale;
+            double minX = 9.5 * s;
+            double maxX = StageWidth - 9.5 * s;
+            double span = Math.Max(10.0, maxX - minX);
+            for (int i = 0; i < _activePets.Count; i++)
+            {
+                var pet = _activePets[i];
+                bool isNewArrival = (prevCount > 0) && ((prevMask & (1 << (int)pet.Kind)) == 0);
+                if (isNewArrival)
+                {
+                    pet.X = minX + span * (i + 0.5) / _activePets.Count;
+                    pet.Elevation = 0;
+                    pet.Jump(145.0);
+                    SpawnBurst(pet.X, FloorY - 10.0 * s, "star", GetAuraColorFor(pet.Kind, _currentTheme), 4);
+                }
+            }
+
+            return sizeChanged;
+        }
+
         public bool ShouldShowMusicWidget(AppSettings settings, bool isHoveringStage)
         {
             var mode = (MusicBarVisibility)settings.MusicBarMode;
             if (mode == MusicBarVisibility.Hidden) return false;
             if (mode == MusicBarVisibility.Always) return true;
-            if (!_musicSnap.IsAppRunning) return false; // Auto-hide completely when 汽水音乐 is closed!
+            if (!_musicSnap.IsAppRunning) return false;
             if (mode == MusicBarVisibility.HoverOnly) return isHoveringStage;
             return true;
         }
@@ -265,12 +332,10 @@ namespace AiDesktopPets
         public MusicButtonHit HitTestMusicWidget(Point local, AppSettings settings, bool isHoveringStage)
         {
             if (!ShouldShowMusicWidget(settings, isHoveringStage)) return MusicButtonHit.None;
-
             if (settings.MusicBarCollapsed)
             {
                 return MiniMusicRect.Contains(local) ? MusicButtonHit.MiniCube : MusicButtonHit.None;
             }
-
             if (!MusicBarRect.Contains(local)) return MusicButtonHit.None;
             if (CollapseBtnRect.Contains(local)) return MusicButtonHit.Collapse;
             if (PrevBtnRect.Contains(local)) return MusicButtonHit.Prev;
@@ -294,17 +359,19 @@ namespace AiDesktopPets
                 ? Color.FromRgb(255, 118, 126)
                 : Color.FromRgb(64, 224, 134);
             SpawnBurst(_guestX, FloorY - 10.0 * s, "heart", c, 4);
-            Cat.TriggerSquash(1.16);
-            Dragon.TriggerSquash(1.16);
+            for (int i = 0; i < _activePets.Count; i++) _activePets[i].TriggerSquash(1.16);
         }
 
         public void TriggerTrackSwitchCelebration(int pixelScale)
         {
             double s = pixelScale;
-            Cat.Jump(125.0);
-            Dragon.Jump(125.0);
-            SpawnBurst(Cat.X, FloorY - Cat.Elevation - 10.0 * s, "note1", GetMusicAccentColor(), 3);
-            SpawnBurst(Dragon.X, FloorY - Dragon.Elevation - 10.0 * s, "note2", GetDragonAuraColor(_currentTheme), 3);
+            for (int i = 0; i < _activePets.Count; i++)
+            {
+                var p = _activePets[i];
+                p.Jump(125.0);
+                SpawnBurst(p.X, FloorY - p.Elevation - 10.0 * s, (i % 2 == 0) ? "note1" : "note2",
+                    (i % 2 == 0) ? GetMusicAccentColor() : GetAuraColorFor(p.Kind, _currentTheme), 2);
+            }
         }
 
         public void FeedSnack(SnackKind kind, int pixelScale)
@@ -320,8 +387,10 @@ namespace AiDesktopPets
             SpawnBurst(midX, FloorY - 12.0 * s, "star", GetThemeAccentColor(_currentTheme), 3);
             if (!IsDualSynergy)
             {
-                if (!Cat.IsDragged) Cat.OnClicked();
-                if (!Dragon.IsDragged) Dragon.OnClicked();
+                for (int i = 0; i < _activePets.Count; i++)
+                {
+                    if (!_activePets[i].IsDragged) _activePets[i].OnClicked();
+                }
             }
         }
 
@@ -329,14 +398,16 @@ namespace AiDesktopPets
         {
             get
             {
-                return IsDualSynergy || IsMusicDancing || IsFeedingSnack || _soloBusyElapsed > 0.0 || _guestPresence > 0.01 ||
-                       Cat.Activity == PetActivity.Working || Dragon.Activity == PetActivity.Working ||
-                       Cat.Activity == PetActivity.NeedsAttention || Dragon.Activity == PetActivity.NeedsAttention ||
-                       Cat.Activity == PetActivity.Completed || Dragon.Activity == PetActivity.Completed ||
-                       Cat.Elevation > 0.5 || Dragon.Elevation > 0.5 ||
-                       Cat.IsDragged || Dragon.IsDragged ||
-                       Cat.HappyTimer > 0 || Dragon.HappyTimer > 0 ||
-                       _particles.Count > 0;
+                if (IsDualSynergy || IsMusicDancing || IsFeedingSnack || _soloBusyElapsed > 0.0 || _guestPresence > 0.01 || _particles.Count > 0)
+                    return true;
+                for (int i = 0; i < _activePets.Count; i++)
+                {
+                    var p = _activePets[i];
+                    if (p.Activity == PetActivity.Working || p.Activity == PetActivity.NeedsAttention ||
+                        p.Activity == PetActivity.Completed || p.Elevation > 0.5 || p.IsDragged || p.HappyTimer > 0)
+                        return true;
+                }
+                return false;
             }
         }
 
@@ -344,12 +415,15 @@ namespace AiDesktopPets
         {
             get
             {
-                return !IsDualSynergy && !IsMusicDancing && !IsFeedingSnack && _guestPresence <= 0.01 &&
-                       (Cat.Activity == PetActivity.Idle || Cat.Activity == PetActivity.Offline) &&
-                       (Dragon.Activity == PetActivity.Idle || Dragon.Activity == PetActivity.Offline) &&
-                       Cat.IsLoafing && Dragon.IsLoafing &&
-                       Cat.HappyTimer <= 0 && Dragon.HappyTimer <= 0 &&
-                       !Cat.IsDragged && !Dragon.IsDragged;
+                if (IsDualSynergy || IsMusicDancing || IsFeedingSnack || _guestPresence > 0.01) return false;
+                for (int i = 0; i < _activePets.Count; i++)
+                {
+                    var p = _activePets[i];
+                    if ((p.Activity != PetActivity.Idle && p.Activity != PetActivity.Offline) ||
+                        !p.IsLoafing || p.HappyTimer > 0 || p.IsDragged)
+                        return false;
+                }
+                return true;
             }
         }
 
@@ -379,24 +453,39 @@ namespace AiDesktopPets
             pet.Jump(185.0);
             if (pet.Kind == AgentKind.Antigravity)
             {
-                // Starlight firework burst!
                 SpawnBurst(pet.X, FloorY - pet.Elevation - 12.0 * s, "star", petCol, 5);
                 SpawnBurst(pet.X, FloorY - pet.Elevation - 10.0 * s, "star", accentCol, 4);
-                Color catTextCol = (_currentTheme == AuraTheme.SakuraMacaron)
-                    ? Color.FromRgb(255, 206, 228)
-                    : Color.FromRgb(220, 206, 255);
+                Color catTextCol = (_currentTheme == AuraTheme.SakuraMacaron) ? Color.FromRgb(255, 206, 228) : Color.FromRgb(220, 206, 255);
                 EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", L10n.T("✨ 喵!", "✨ Meow!"), catTextCol, Math.Max(10.0, s * 2.5));
             }
             else if (pet.Kind == AgentKind.Claude)
             {
-                // Snappy terracotta-coral crab claw sparks!
                 SpawnBurst(pet.X, FloorY - pet.Elevation - 12.0 * s, "star", petCol, 5);
                 SpawnBurst(pet.X, FloorY - pet.Elevation - 9.0 * s, "dot", Color.FromRgb(255, 214, 152), 5);
                 EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 14.0 * s, "text", L10n.T("🦀 咔嚓!", "🦀 Snip!"), Color.FromRgb(255, 190, 152), Math.Max(10.0, s * 2.5));
             }
+            else if (pet.Kind == AgentKind.DeepSeek)
+            {
+                // Sparkling DeepSeek Whale pixel water fountain splash!
+                for (int i = 0; i < 8; i++)
+                {
+                    double spread = (i - 3.5) * 14.0;
+                    AddParticle(new PixelParticle
+                    {
+                        X = pet.X + (_rng.NextDouble() - 0.5) * 3.0 * s,
+                        Y = FloorY - pet.Elevation - 10.5 * s,
+                        Vx = spread,
+                        Vy = -54.0 - _rng.NextDouble() * 34.0,
+                        MaxLife = 0.72,
+                        Kind = (i % 2 == 0) ? "dot" : "star",
+                        Color = (i % 2 == 0) ? Color.FromRgb(124, 232, 255) : Color.FromRgb(224, 252, 255),
+                        Size = Math.Max(1.8, s * 0.52)
+                    });
+                }
+                EmitTheatreParticle(pet.X, FloorY - pet.Elevation - 15.0 * s, "text", L10n.T("🐋 噗通!", "🐋 Splash!"), Color.FromRgb(154, 238, 255), Math.Max(10.0, s * 2.5));
+            }
             else
             {
-                // Adorable mini dragon flame puff!
                 int dir = pet.FacingRight ? 1 : -1;
                 for (int i = 0; i < 6; i++)
                 {
@@ -418,10 +507,7 @@ namespace AiDesktopPets
 
         private void AddParticle(PixelParticle p)
         {
-            if (_particles.Count >= MaxParticles)
-            {
-                _particles.RemoveAt(0);
-            }
+            if (_particles.Count >= MaxParticles) _particles.RemoveAt(0);
             _particles.Add(p);
         }
 
@@ -465,8 +551,6 @@ namespace AiDesktopPets
         {
             AnimTime += dt;
             _currentTheme = (AuraTheme)settings.AuraThemeMode;
-            Color catCol = GetAuraColorFor(Cat.Kind, _currentTheme);
-            Color dragonCol = GetAuraColorFor(Dragon.Kind, _currentTheme);
             Color accentCol = GetThemeAccentColor(_currentTheme);
 
             if (_bannerTimer > 0)
@@ -474,102 +558,70 @@ namespace AiDesktopPets
                 _bannerTimer -= dt;
                 if (_bannerTimer <= 0) DismissBanner();
             }
+
+            int n = _activePets.Count;
+            if (n == 0) return;
+
             double s = settings.PixelScale;
             double minX = 9.5 * s;
             double maxX = StageWidth - 9.5 * s;
             double midX = StageWidth * 0.5;
+            double span = Math.Max(12.0, maxX - minX);
 
-            double minHalfGap = 9.5 * s;
-            double catLaneMin = minX;
-            double catLaneMax = Math.Max(minX + 4.0, midX - minHalfGap);
-            double dragonLaneMin = Math.Min(maxX - 4.0, midX + minHalfGap);
-            double dragonLaneMax = maxX;
+            // Inspect how many onstage agents are running / busy / dragged
+            bool anyDemo = false;
+            bool anyDragged = false;
+            int runningCount = 0;
+            int busyCount = 0;
+            int singleRunningIdx = -1;
 
-            // Smart Solo Co-Pilot Companion Mode:
-            // Active ONLY when exactly ONE agent is running (not DemoMode, not both running, not both offline).
-            bool isDemo = string.Equals(_agySnap.Channel, "Demo", StringComparison.OrdinalIgnoreCase) ||
-                          string.Equals(_codexSnap.Channel, "Demo", StringComparison.OrdinalIgnoreCase);
-            bool soloMode = settings.SoloCompanionMode && !isDemo && (_agySnap.ProcessRunning ^ _codexSnap.ProcessRunning);
+            for (int i = 0; i < n; i++)
+            {
+                var snap = _activeSnaps[i];
+                if (string.Equals(snap.Channel, "Demo", StringComparison.OrdinalIgnoreCase)) anyDemo = true;
+                if (_activePets[i].IsDragged) anyDragged = true;
+                if (snap.ProcessRunning) { runningCount++; singleRunningIdx = i; }
+                if (snap.IsBusy) busyCount++;
+            }
+
+            // Solo Co-Pilot mode activates when 2 pets are onstage and only 1 agent is running!
+            bool soloMode = settings.SoloCompanionMode && !anyDemo && n == 2 && runningCount == 1;
             IsSoloCompanionActive = soloMode;
 
-            bool codexOnly = soloMode && _codexSnap.ProcessRunning && !_agySnap.ProcessRunning;
-            bool agyOnly   = soloMode && _agySnap.ProcessRunning && !_codexSnap.ProcessRunning;
-            AgentSnapshot liveSnap = codexOnly ? _codexSnap : _agySnap;
-
-            PetActivity effectiveCatAct = _agySnap.Activity;
-            PetActivity effectiveDragonAct = _codexSnap.Activity;
-            string effectiveCatTool = _agySnap.CurrentTool;
-            string effectiveDragonTool = _codexSnap.CurrentTool;
-
-            bool effectiveBothBusy;
+            bool effectiveSynergy;
             if (soloMode)
             {
+                int partnerIdx = (singleRunningIdx == 0) ? 1 : 0;
+                var liveSnap = _activeSnaps[singleRunningIdx];
                 if (liveSnap.IsBusy)
                 {
-                    if (!Cat.IsDragged && !Dragon.IsDragged)
+                    if (!anyDragged)
                     {
-                        if (_soloBusyElapsed <= 0.0001)
-                        {
-                            // First cheer lands quickly (~0.65s) once solo work begins
-                            _soloCheerTimer = 1.2;
-                            _soloCheerCount = 0;
-                        }
+                        if (_soloBusyElapsed <= 0.0001) { _soloCheerTimer = 1.2; _soloCheerCount = 0; }
                         _soloBusyElapsed += dt;
                     }
                 }
                 else
                 {
-                    _soloBusyElapsed = 0;
-                    _soloCheerTimer = 0;
-                    _soloCheerCount = 0;
+                    _soloBusyElapsed = 0; _soloCheerTimer = 0; _soloCheerCount = 0;
                 }
 
                 bool soloSynergy = liveSnap.IsBusy && _soloBusyElapsed >= 5.5;
-                effectiveBothBusy = soloSynergy && !Cat.IsDragged && !Dragon.IsDragged;
+                effectiveSynergy = soloSynergy && !anyDragged;
 
-                if (codexOnly)
-                {
-                    if (soloSynergy)
-                    {
-                        effectiveCatAct = PetActivity.Working;
-                    }
-                    else if (_codexSnap.Activity == PetActivity.Completed)
-                    {
-                        effectiveCatAct = PetActivity.Completed;
-                    }
-                    else
-                    {
-                        // Keep Cat awake & bright (Idle instead of dim Offline), never dull!
-                        effectiveCatAct = PetActivity.Idle;
-                    }
-                    effectiveCatTool = "";
-                }
-                else if (agyOnly)
-                {
-                    if (soloSynergy)
-                    {
-                        effectiveDragonAct = PetActivity.Working;
-                    }
-                    else if (_agySnap.Activity == PetActivity.Completed)
-                    {
-                        effectiveDragonAct = PetActivity.Completed;
-                    }
-                    else
-                    {
-                        // Keep Dragon awake & bright (Idle instead of dim Offline), never dull!
-                        effectiveDragonAct = PetActivity.Idle;
-                    }
-                    effectiveDragonTool = "";
-                }
+                _activePets[singleRunningIdx].SetActivity(liveSnap.Activity, liveSnap.CurrentTool);
+                PetActivity partnerAct = soloSynergy
+                    ? PetActivity.Working
+                    : (liveSnap.Activity == PetActivity.Completed ? PetActivity.Completed : PetActivity.Idle);
+                _activePets[partnerIdx].SetActivity(partnerAct, "");
 
-                // When the single live agent enters Completed, burst celebratory stars on BOTH pets!
                 if (liveSnap.Activity == PetActivity.Completed)
                 {
                     if (!_wasSoloCompleted)
                     {
                         _wasSoloCompleted = true;
-                        SpawnBurst(Cat.X, FloorY - Cat.Elevation - 10.5 * s, "star", catCol, 5);
-                        SpawnBurst(Dragon.X, FloorY - Dragon.Elevation - 10.5 * s, "star", dragonCol, 5);
+                        for (int i = 0; i < n; i++)
+                            SpawnBurst(_activePets[i].X, FloorY - _activePets[i].Elevation - 10.5 * s, "star", GetAuraColorFor(_activePets[i].Kind, _currentTheme), 5);
                     }
                 }
                 else
@@ -579,49 +631,37 @@ namespace AiDesktopPets
             }
             else
             {
-                _soloBusyElapsed = 0;
-                _soloCheerTimer = 0;
-                _soloCheerCount = 0;
-                _wasSoloCompleted = false;
-                // Strict 1-to-1 independent mapping when both agents are running or both offline
-                effectiveBothBusy = _agySnap.IsBusy && _codexSnap.IsBusy && !Cat.IsDragged && !Dragon.IsDragged;
+                _soloBusyElapsed = 0; _soloCheerTimer = 0; _soloCheerCount = 0; _wasSoloCompleted = false;
+                effectiveSynergy = (busyCount >= 2) && !anyDragged;
+                for (int i = 0; i < n; i++)
+                {
+                    _activePets[i].SetActivity(_activeSnaps[i].Activity, _activeSnaps[i].CurrentTool);
+                }
             }
-
-            // Apply effective activities once per frame (prevents per-frame transition oscillation!)
-            Cat.SetActivity(effectiveCatAct, effectiveCatTool);
-            Dragon.SetActivity(effectiveDragonAct, effectiveDragonTool);
 
             bool dancing = settings.EnableMusicDance && _musicSnap.IsPlaying;
             IsMusicDancing = dancing;
-            Cat.IsMusicDancing = dancing;
-            Dragon.IsMusicDancing = dancing;
-
-            IsDualSynergy = effectiveBothBusy;
-            Cat.IsDualSynergy = effectiveBothBusy;
-            Dragon.IsDualSynergy = effectiveBothBusy;
-
-            double? catTarget = null;
-            double? dragonTarget = null;
-            bool? catFace = null;
-            bool? dragonFace = null;
-
-            Cat.IsStackedOnPartner = false;
-            Cat.HasPartnerStackedOnMe = false;
-            Dragon.IsStackedOnPartner = false;
-            Dragon.HasPartnerStackedOnMe = false;
+            IsDualSynergy = effectiveSynergy;
             IsStackingNow = false;
 
-            // Update Interactive Snack Feeding timer, crumbs, munch bounces & completion hearts
-            UpdateSnackFeeding(dt, s, midX, effectiveBothBusy);
-
-            // Update Guest Companion presence (QQ Penguin / WeChat Green Bubble)
-            UpdateGuestPresence(dt, s, midX, effectiveBothBusy);
-
-            if (effectiveBothBusy)
+            for (int i = 0; i < n; i++)
             {
-                Theatre.Update(
-                    dt, StageWidth, FloorY, s, settings, Cat, Dragon, EmitTheatreParticle,
-                    out catTarget, out dragonTarget, out catFace, out dragonFace);
+                var p = _activePets[i];
+                p.IsMusicDancing = dancing;
+                p.IsDualSynergy = effectiveSynergy;
+                p.IsStackedOnPartner = false;
+                p.HasPartnerStackedOnMe = false;
+                p.StackTier = 0;
+                _targetXs[i] = null;
+                _faceRights[i] = null;
+            }
+
+            UpdateSnackFeeding(dt, s, midX, effectiveSynergy);
+            UpdateGuestPresence(dt, s, midX, effectiveSynergy, busyCount > 0);
+
+            if (effectiveSynergy)
+            {
+                Theatre.Update(dt, StageWidth, FloorY, s, settings, _activePets, EmitTheatreParticle, _targetXs, _faceRights);
                 IsStackingNow = Theatre.IsStackingNow;
             }
             else
@@ -629,99 +669,160 @@ namespace AiDesktopPets
                 Theatre.Reset();
                 if (IsFeedingSnack)
                 {
-                    // Both Cat & Dragon trot over to share the snack in the center!
-                    catTarget = midX - 10.0 * s;
-                    dragonTarget = midX + 10.0 * s;
-                    catFace = true;
-                    dragonFace = false;
-                }
-                else if (soloMode && liveSnap.IsBusy)
-                {
-                    // First 5.5 seconds of Solo Co-Pilot: live pet works while companion cheers beside it facing it!
-                    PetEntity companionPet;
-                    Color cheerTextCol;
-                    if (codexOnly)
+                    // All active pets gather neatly around the snack in center!
+                    int leftCount = n / 2;
+                    for (int i = 0; i < n; i++)
                     {
-                        dragonTarget = (dragonLaneMin + dragonLaneMax) * 0.5;
-                        dragonFace = false;
-                        catTarget = Math.Max(catLaneMin, catLaneMax - 1.5 * s);
-                        catFace = true;
-                        companionPet = Cat;
-                        cheerTextCol = catCol;
+                        if (i < leftCount)
+                        {
+                            int r = (leftCount - 1) - i;
+                            _targetXs[i] = Math.Max(minX, midX - (10.0 + r * 14.5) * s);
+                            _faceRights[i] = true;
+                        }
+                        else
+                        {
+                            int r = i - leftCount;
+                            _targetXs[i] = Math.Min(maxX, midX + (10.0 + r * 14.5) * s);
+                            _faceRights[i] = false;
+                        }
+                    }
+                }
+                else if (soloMode && _activeSnaps[singleRunningIdx].IsBusy)
+                {
+                    int partnerIdx = (singleRunningIdx == 0) ? 1 : 0;
+                    double l0Min, l0Max, l1Min, l1Max;
+                    GetLaneBounds(0, 2, minX, span, s, out l0Min, out l0Max);
+                    GetLaneBounds(1, 2, minX, span, s, out l1Min, out l1Max);
+
+                    if (singleRunningIdx == 1)
+                    {
+                        _targetXs[1] = (l1Min + l1Max) * 0.5; _faceRights[1] = false;
+                        _targetXs[0] = Math.Max(l0Min, l0Max - 1.5 * s); _faceRights[0] = true;
                     }
                     else
                     {
-                        catTarget = (catLaneMin + catLaneMax) * 0.5;
-                        catFace = true;
-                        dragonTarget = Math.Min(dragonLaneMax, dragonLaneMin + 1.5 * s);
-                        dragonFace = false;
-                        companionPet = Dragon;
-                        cheerTextCol = dragonCol;
+                        _targetXs[0] = (l0Min + l0Max) * 0.5; _faceRights[0] = true;
+                        _targetXs[1] = Math.Min(l1Max, l1Min + 1.5 * s); _faceRights[1] = false;
                     }
 
+                    PetEntity companionPet = _activePets[partnerIdx];
+                    Color cheerCol = GetAuraColorFor(companionPet.Kind, _currentTheme);
                     _soloCheerTimer += dt;
                     if (_soloCheerTimer >= 1.85 && !companionPet.IsDragged)
                     {
                         _soloCheerTimer = 0;
                         _soloCheerCount++;
-                        companionPet.OnClicked(); // Cheerful hop + happy ^ ^ eyes & blush!
+                        companionPet.OnClicked();
                         if (_soloCheerCount % 2 == 1)
                         {
-                            EmitTheatreParticle(
-                                companionPet.X,
-                                FloorY - companionPet.Elevation - 13.5 * s,
-                                "text",
-                                L10n.T("加油!", "Go!"),
-                                cheerTextCol,
-                                Math.Max(9.5, s * 2.5));
-                            EmitTheatreParticle(
-                                companionPet.X,
-                                FloorY - companionPet.Elevation - 11.0 * s,
-                                "heart",
-                                "",
-                                SnackHeartPink,
-                                Math.Max(1.6, s * 0.48));
+                            EmitTheatreParticle(companionPet.X, FloorY - companionPet.Elevation - 13.5 * s, "text", L10n.T("加油!", "Go!"), cheerCol, Math.Max(9.5, s * 2.5));
+                            EmitTheatreParticle(companionPet.X, FloorY - companionPet.Elevation - 11.0 * s, "heart", "", SnackHeartPink, Math.Max(1.6, s * 0.48));
                         }
                         else
                         {
-                            SpawnBurst(
-                                companionPet.X,
-                                FloorY - companionPet.Elevation - 11.0 * s,
-                                "heart",
-                                SnackHeartPink,
-                                3);
+                            SpawnBurst(companionPet.X, FloorY - companionPet.Elevation - 11.0 * s, "heart", SnackHeartPink, 3);
                         }
                     }
                 }
-                else if (_agySnap.IsBusy && !_codexSnap.IsBusy)
+                else if (busyCount == 1)
                 {
-                    catTarget = (catLaneMin + catLaneMax) * 0.5;
-                    catFace = true;
-                }
-                else if (_codexSnap.IsBusy && !_agySnap.IsBusy)
-                {
-                    dragonTarget = (dragonLaneMin + dragonLaneMax) * 0.5;
-                    dragonFace = false;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (_activeSnaps[i].IsBusy)
+                        {
+                            double lMin, lMax;
+                            GetLaneBounds(i, n, minX, span, s, out lMin, out lMax);
+                            _targetXs[i] = (lMin + lMax) * 0.5;
+                            _faceRights[i] = (i < n / 2);
+                        }
+                    }
                 }
                 else if (_renderedGuest != GuestKind.None && _guestPresence > 0.3 && !dancing)
                 {
-                    // Idle hangout with QQ Penguin or WeChat Bubble right in the center!
-                    catTarget = midX - 16.5 * s;
-                    dragonTarget = midX + 16.5 * s;
-                    catFace = true;
-                    dragonFace = false;
+                    int leftCount = n / 2;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (i < leftCount)
+                        {
+                            int r = (leftCount - 1) - i;
+                            _targetXs[i] = Math.Max(minX, midX - (16.0 + r * 14.5) * s);
+                            _faceRights[i] = true;
+                        }
+                        else
+                        {
+                            int r = i - leftCount;
+                            _targetXs[i] = Math.Min(maxX, midX + (16.0 + r * 14.5) * s);
+                            _faceRights[i] = false;
+                        }
+                    }
                 }
             }
 
-            Cat.Update(dt, catLaneMin, catLaneMax, catTarget, catFace, AnimTime);
-            Dragon.Update(dt, dragonLaneMin, dragonLaneMax, dragonTarget, dragonFace, AnimTime);
+            for (int i = 0; i < n; i++)
+            {
+                double lMin, lMax;
+                GetLaneBounds(i, n, minX, span, s, out lMin, out lMax);
+                _activePets[i].Update(dt, lMin, lMax, _targetXs[i], _faceRights[i], AnimTime);
+            }
 
-            if (!IsStackingNow && !Cat.IsDragged && !Dragon.IsDragged)
+            if (!IsStackingNow && !anyDragged)
             {
                 EnforceLaneBounds(s);
             }
 
-            UpdateParticles(dt, s, catCol, dragonCol, accentCol);
+            UpdateParticles(dt, s, accentCol);
+        }
+
+        private static void GetLaneBounds(int idx, int n, double minX, double span, double s, out double lMin, out double lMax)
+        {
+            if (n <= 1)
+            {
+                lMin = minX;
+                lMax = minX + span;
+                return;
+            }
+            double seg = span / n;
+            double pad = Math.Min(2.5 * s, seg * 0.14);
+            lMin = minX + idx * seg + (idx == 0 ? 0 : pad);
+            lMax = minX + (idx + 1) * seg - (idx == n - 1 ? 0 : pad);
+            if (lMax < lMin + 2.0)
+            {
+                double c = minX + (idx + 0.5) * seg;
+                lMin = c - 1.0;
+                lMax = c + 1.0;
+            }
+        }
+
+        private void EnforceLaneBounds(double s)
+        {
+            int n = _activePets.Count;
+            if (n == 0) return;
+            double minX = 9.5 * s;
+            double maxX = StageWidth - 9.5 * s;
+            double minGap = Math.Min(16.5 * s, (maxX - minX) / Math.Max(1, n - 1));
+
+            for (int i = 0; i < n; i++)
+            {
+                if (_activePets[i].X < minX) _activePets[i].X = minX;
+                if (_activePets[i].X > maxX) _activePets[i].X = maxX;
+            }
+            for (int i = 1; i < n; i++)
+            {
+                if (_activePets[i].X - _activePets[i - 1].X < minGap)
+                {
+                    double mid = (_activePets[i - 1].X + _activePets[i].X) * 0.5;
+                    _activePets[i - 1].X = Math.Max(minX, mid - minGap * 0.5);
+                    _activePets[i].X = Math.Min(maxX, _activePets[i - 1].X + minGap);
+                }
+            }
+            for (int i = n - 2; i >= 0; i--)
+            {
+                if (_activePets[i + 1].X > maxX) _activePets[i + 1].X = maxX;
+                if (_activePets[i + 1].X - _activePets[i].X < minGap)
+                {
+                    _activePets[i].X = Math.Max(minX, _activePets[i + 1].X - minGap);
+                }
+            }
         }
 
         private int GetSnackBiteStage()
@@ -735,40 +836,31 @@ namespace AiDesktopPets
         {
             double t = _snackTimer;
             if (t >= SnackDropDuration) return FloorY;
-            if (t < 0.24)
-            {
-                double u = t / 0.24;
-                return FloorY - 14.0 * s * (1.0 - u * u);
-            }
-            if (t < 0.36)
-            {
-                double u = (t - 0.24) / 0.12;
-                return FloorY - Math.Sin(u * Math.PI) * 3.0 * s;
-            }
+            if (t < 0.24) { double u = t / 0.24; return FloorY - 14.0 * s * (1.0 - u * u); }
+            if (t < 0.36) { double u = (t - 0.24) / 0.12; return FloorY - Math.Sin(u * Math.PI) * 3.0 * s; }
             double u2 = (t - 0.36) / 0.06;
             return FloorY - Math.Sin(u2 * Math.PI) * 0.9 * s;
         }
 
-        private void UpdateSnackFeeding(double dt, double s, double midX, bool inDualSynergy)
+        private void UpdateSnackFeeding(double dt, double s, double midX, bool inSynergy)
         {
             if (_activeSnack == SnackKind.None) return;
 
             _snackTimer += dt;
             int biteStage = GetSnackBiteStage();
 
-            // Periodic munching squash bounces & tiny crumbs once snack lands on center floor
             if (_snackTimer >= SnackDropDuration && _snackTimer < SnackTotalDuration)
             {
                 _snackCrumbTimer += dt;
                 if (_snackCrumbTimer >= 0.38)
                 {
                     _snackCrumbTimer = 0;
-                    if (!inDualSynergy)
+                    if (!inSynergy)
                     {
-                        if (!Cat.IsDragged && Math.Abs(Cat.X - (midX - 10.0 * s)) < 5.0 * s)
-                            Cat.TriggerSquash(0.84);
-                        if (!Dragon.IsDragged && Math.Abs(Dragon.X - (midX + 10.0 * s)) < 5.0 * s)
-                            Dragon.TriggerSquash(0.84);
+                        for (int i = 0; i < _activePets.Count; i++)
+                        {
+                            if (!_activePets[i].IsDragged) _activePets[i].TriggerSquash(0.85);
+                        }
                     }
                     EmitSnackCrumbs(midX, s, _activeSnack);
                 }
@@ -776,13 +868,11 @@ namespace AiDesktopPets
                 if (biteStage != _lastSnackBiteStage)
                 {
                     _lastSnackBiteStage = biteStage;
-                    if (biteStage == 1)
+                    int idx = (biteStage == 1) ? 0 : (_activePets.Count - 1);
+                    if (idx >= 0 && idx < _activePets.Count)
                     {
-                        EmitTheatreParticle(Cat.X, FloorY - Cat.Elevation - 11.5 * s, "heart", "", SnackHeartPink, Math.Max(1.6, s * 0.48));
-                    }
-                    else if (biteStage == 2)
-                    {
-                        EmitTheatreParticle(Dragon.X, FloorY - Dragon.Elevation - 11.5 * s, "heart", "", SnackHeartPink, Math.Max(1.6, s * 0.48));
+                        var p = _activePets[idx];
+                        EmitTheatreParticle(p.X, FloorY - p.Elevation - 11.5 * s, "heart", "", SnackHeartPink, Math.Max(1.6, s * 0.48));
                     }
                 }
             }
@@ -792,10 +882,12 @@ namespace AiDesktopPets
                 string praise = PickSnackPraiseText(_activeSnack);
                 SpawnBurst(midX, FloorY - 10.0 * s, "heart", SnackHeartPink, 6);
                 EmitTheatreParticle(midX, FloorY - 13.5 * s, "text", praise, SnackTextPink, Math.Max(10.0, s * 2.5));
-                if (!inDualSynergy)
+                if (!inSynergy)
                 {
-                    if (!Cat.IsDragged) Cat.OnClicked();
-                    if (!Dragon.IsDragged) Dragon.OnClicked();
+                    for (int i = 0; i < _activePets.Count; i++)
+                    {
+                        if (!_activePets[i].IsDragged) _activePets[i].OnClicked();
+                    }
                 }
                 _activeSnack = SnackKind.None;
                 _snackTimer = 0;
@@ -809,24 +901,11 @@ namespace AiDesktopPets
             Color c1, c2;
             switch (kind)
             {
-                case SnackKind.Strawberry:
-                    c1 = Color.FromRgb(255, 108, 132);
-                    c2 = Color.FromRgb(255, 206, 218);
-                    break;
-                case SnackKind.MilkTea:
-                    c1 = Color.FromRgb(230, 184, 132);
-                    c2 = Color.FromRgb(78, 56, 48);
-                    break;
-                case SnackKind.DriedFish:
-                    c1 = Color.FromRgb(236, 198, 134);
-                    c2 = Color.FromRgb(180, 212, 236);
-                    break;
-                default:
-                    c1 = SnackHeartPink;
-                    c2 = GetThemeAccentColor(_currentTheme);
-                    break;
+                case SnackKind.Strawberry: c1 = Color.FromRgb(255, 108, 132); c2 = Color.FromRgb(255, 206, 218); break;
+                case SnackKind.MilkTea:    c1 = Color.FromRgb(230, 184, 132); c2 = Color.FromRgb(78, 56, 48);    break;
+                case SnackKind.DriedFish:  c1 = Color.FromRgb(236, 198, 134); c2 = Color.FromRgb(180, 212, 236); break;
+                default:                   c1 = SnackHeartPink; c2 = GetThemeAccentColor(_currentTheme);         break;
             }
-
             for (int i = 0; i < 2; i++)
             {
                 AddParticle(new PixelParticle
@@ -835,9 +914,7 @@ namespace AiDesktopPets
                     Y = FloorY - 3.2 * s,
                     Vx = (_rng.NextDouble() - 0.5) * 46.0,
                     Vy = -26.0 - _rng.NextDouble() * 22.0,
-                    Life = 0,
-                    MaxLife = 0.48,
-                    Kind = "dot",
+                    Life = 0, MaxLife = 0.48, Kind = "dot",
                     Color = (i == 0) ? c1 : c2,
                     Size = Math.Max(1.6, s * 0.45)
                 });
@@ -848,63 +925,41 @@ namespace AiDesktopPets
         {
             switch (kind)
             {
-                case SnackKind.Strawberry:
-                    return (_rng.Next(2) == 0) ? L10n.T("好甜~", "Sweet~") : L10n.T("谢谢贴贴!", "Yum ♥");
-                case SnackKind.MilkTea:
-                    return (_rng.Next(2) == 0) ? L10n.T("超好喝!", "So good!") : L10n.T("谢谢贴贴!", "Yum ♥");
-                case SnackKind.DriedFish:
-                    return (_rng.Next(2) == 0) ? L10n.T("真香!", "Tasty!") : L10n.T("谢谢贴贴!", "Yum ♥");
-                default:
-                    string[] all = { L10n.T("好甜~", "Sweet~"), L10n.T("超好喝!", "So good!"), L10n.T("真香!", "Tasty!") };
-                    return all[_rng.Next(all.Length)];
+                case SnackKind.Strawberry: return (_rng.Next(2) == 0) ? L10n.T("好甜~", "Sweet~") : L10n.T("谢谢贴贴!", "Yum ♥");
+                case SnackKind.MilkTea:    return (_rng.Next(2) == 0) ? L10n.T("超好喝!", "So good!") : L10n.T("谢谢贴贴!", "Yum ♥");
+                case SnackKind.DriedFish:  return (_rng.Next(2) == 0) ? L10n.T("真香!", "Tasty!") : L10n.T("谢谢贴贴!", "Yum ♥");
+                default:                   return L10n.T("好甜~", "Yum ♥");
             }
         }
 
-        private void UpdateGuestPresence(double dt, double s, double midX, bool bothBusy)
+        private void UpdateGuestPresence(double dt, double s, double midX, bool inSynergy, bool anyBusy)
         {
             GuestKind targetGuest = _guestSnap.ActiveGuest;
             _guestLeaving = _guestSnap.IsLeaving;
 
             if (targetGuest != GuestKind.None)
             {
-                if (_renderedGuest != targetGuest)
-                {
-                    _renderedGuest = targetGuest;
-                    _guestPresence = 0.01;
-                }
+                if (_renderedGuest != targetGuest) { _renderedGuest = targetGuest; _guestPresence = 0.01; }
                 double goal = _guestLeaving ? 0.35 : 1.0;
                 _guestPresence += (goal - _guestPresence) * Math.Min(1.0, dt * 5.0);
             }
             else
             {
                 _guestPresence -= dt * 2.2;
-                if (_guestPresence <= 0)
-                {
-                    _guestPresence = 0;
-                    _renderedGuest = GuestKind.None;
-                }
+                if (_guestPresence <= 0) { _guestPresence = 0; _renderedGuest = GuestKind.None; }
             }
 
             if (_renderedGuest != GuestKind.None && _guestPresence > 0.05)
             {
-                // Place guest cleanly with breathing room: sideline during Dual Battle or Snack Feeding, away from solo laptop, or dead-center during Idle hangout!
-                double desiredX;
-                if ((bothBusy && Theatre.ActiveScene != SynergyScene.PlayfulStacking) || IsFeedingSnack)
-                    desiredX = StageWidth - 7.5 * s;
-                else if (_agySnap.IsBusy && !_codexSnap.IsBusy)
-                    desiredX = midX + 5.5 * s;
-                else if (_codexSnap.IsBusy && !_agySnap.IsBusy)
-                    desiredX = midX - 5.5 * s;
-                else
-                    desiredX = midX;
+                double desiredX = ((inSynergy && Theatre.ActiveScene != SynergyScene.PlayfulStacking) || IsFeedingSnack || _activePets.Count >= 3)
+                    ? (StageWidth - 7.5 * s)
+                    : midX;
                 _guestX += (desiredX - _guestX) * Math.Min(1.0, dt * 6.0);
 
-                // Periodic interactive pixel emote between Guest and Cat/Dragon!
                 _guestInteractTimer += dt;
                 if (_guestInteractTimer >= 2.4 && !_guestLeaving)
                 {
                     _guestInteractTimer = 0;
-                    bool anyBusy = _agySnap.IsBusy || _codexSnap.IsBusy;
                     if (_renderedGuest == GuestKind.QQPenguin)
                     {
                         if (anyBusy)
@@ -914,8 +969,7 @@ namespace AiDesktopPets
                         else
                         {
                             EmitTheatreParticle(_guestX, FloorY - 11.5 * s, "heart", "", Color.FromRgb(255, 132, 146), Math.Max(1.6, s * 0.48));
-                            if (_rng.Next(2) == 0) Cat.TriggerSquash(1.12);
-                            else Dragon.TriggerSquash(1.12);
+                            if (_activePets.Count > 0) _activePets[_rng.Next(_activePets.Count)].TriggerSquash(1.12);
                         }
                     }
                     else if (_renderedGuest == GuestKind.WeChatBubble)
@@ -927,103 +981,77 @@ namespace AiDesktopPets
                         else
                         {
                             EmitTheatreParticle(_guestX, FloorY - 10.5 * s, "text", "...", Color.FromRgb(126, 242, 168), Math.Max(10.0, s * 2.6));
-                            Cat.TriggerSquash(1.10);
-                            Dragon.TriggerSquash(1.10);
+                            for (int i = 0; i < _activePets.Count; i++) _activePets[i].TriggerSquash(1.10);
                         }
                     }
                 }
             }
         }
 
-        private void EnforceLaneBounds(double s)
-        {
-            double minX = 9.5 * s;
-            double maxX = StageWidth - 9.5 * s;
-            double minGap = Math.Min(18.0 * s, (maxX - minX) * 0.65);
-
-            if (Cat.X < minX) Cat.X = minX;
-            if (Dragon.X > maxX) Dragon.X = maxX;
-
-            if (Dragon.X - Cat.X < minGap)
-            {
-                double mid = (Cat.X + Dragon.X) * 0.5;
-                Cat.X = Math.Max(minX, mid - minGap * 0.5);
-                Dragon.X = Math.Min(maxX, Cat.X + minGap);
-                if (Dragon.X > maxX)
-                {
-                    Dragon.X = maxX;
-                    Cat.X = Math.Max(minX, Dragon.X - minGap);
-                }
-            }
-        }
-
-        private void UpdateParticles(double dt, double s, Color catCol, Color dragonCol, Color accentCol)
+        private void UpdateParticles(double dt, double s, Color accentCol)
         {
             _particleEmitTimer += dt;
             double emitPeriod = IsDualSynergy ? 0.22 : 0.30;
 
-            if (_particleEmitTimer >= emitPeriod)
+            if (_particleEmitTimer >= emitPeriod && _activePets.Count > 0)
             {
                 _particleEmitTimer = 0;
-
                 if (IsDualSynergy)
                 {
+                    double midX = StageWidth * 0.5;
                     if (Theatre.ActiveScene == SynergyScene.PlayfulStacking)
                     {
-                        double midX = (Cat.X + Dragon.X) * 0.5;
-                        Color[] colors = { catCol, dragonCol, accentCol, Color.FromRgb(255, 160, 212) };
+                        PetEntity randPet = _activePets[_rng.Next(_activePets.Count)];
+                        Color c = (_rng.Next(3) == 0) ? accentCol : GetAuraColorFor(randPet.Kind, _currentTheme);
                         AddParticle(new PixelParticle
                         {
                             X = midX + (_rng.NextDouble() - 0.5) * 18.0 * s,
-                            Y = FloorY - (10.0 + _rng.NextDouble() * 10.0) * s,
+                            Y = FloorY - (10.0 + _rng.NextDouble() * 12.0) * s,
                             Vx = (_rng.NextDouble() - 0.5) * 26.0,
                             Vy = -26.0 - _rng.NextDouble() * 28.0,
                             MaxLife = 0.95,
                             Kind = (_rng.Next(2) == 0) ? "star" : "dot",
-                            Color = colors[_rng.Next(colors.Length)],
+                            Color = c,
                             Size = Math.Max(1.6, s * 0.48)
                         });
                     }
                     else if (Theatre.ActiveScene == SynergyScene.SideBySideCoding)
                     {
-                        double midX = (Cat.X + Dragon.X) * 0.5;
                         string[] syms = { "</>", "⚡", "✦", "{}" };
                         bool textMode = _rng.Next(3) == 0;
+                        PetEntity randPet = _activePets[_rng.Next(_activePets.Count)];
                         AddParticle(new PixelParticle
                         {
-                            X = midX + (_rng.NextDouble() - 0.5) * 14.0 * s,
+                            X = randPet.X + (_rng.NextDouble() - 0.5) * 10.0 * s,
                             Y = FloorY - 7.5 * s - _rng.NextDouble() * 4.0 * s,
                             Vx = (_rng.NextDouble() - 0.5) * 30.0,
                             Vy = -28.0 - _rng.NextDouble() * 25.0,
                             MaxLife = 0.9,
                             Kind = textMode ? "text" : ((_rng.Next(2) == 0) ? "bolt" : "star"),
                             Text = syms[_rng.Next(syms.Length)],
-                            Color = (_rng.Next(2) == 0) ? catCol : dragonCol,
+                            Color = GetAuraColorFor(randPet.Kind, _currentTheme),
                             Size = Math.Max(1.5, s * 0.45)
                         });
                     }
                 }
                 else
                 {
-                    EmitSoloWorkParticle(Cat, catCol, s);
-                    EmitSoloWorkParticle(Dragon, dragonCol, s);
+                    for (int i = 0; i < _activePets.Count; i++)
+                    {
+                        var p = _activePets[i];
+                        EmitSoloWorkParticle(p, GetAuraColorFor(p.Kind, _currentTheme), s);
+                    }
                 }
             }
 
-            if (IsMusicDancing)
+            if (IsMusicDancing && _activePets.Count > 0)
             {
                 _musicNoteTimer += dt;
-                if (_musicNoteTimer >= 0.44)
+                if (_musicNoteTimer >= 0.42)
                 {
                     _musicNoteTimer = 0;
-                    PetEntity emitter = (_rng.Next(2) == 0) ? Cat : Dragon;
-                    Color[] notePalette =
-                    {
-                        GetMusicAccentColor(),
-                        catCol,
-                        dragonCol,
-                        accentCol
-                    };
+                    PetEntity emitter = _activePets[_rng.Next(_activePets.Count)];
+                    Color noteCol = (_rng.Next(2) == 0) ? GetMusicAccentColor() : GetAuraColorFor(emitter.Kind, _currentTheme);
                     AddParticle(new PixelParticle
                     {
                         X = emitter.X + (_rng.NextDouble() - 0.5) * 12.0 * s,
@@ -1032,7 +1060,7 @@ namespace AiDesktopPets
                         Vy = -24.0 - _rng.NextDouble() * 18.0,
                         MaxLife = 1.15,
                         Kind = (_rng.Next(2) == 0) ? "note1" : "note2",
-                        Color = notePalette[_rng.Next(notePalette.Length)],
+                        Color = noteCol,
                         Size = Math.Max(1.6, s * 0.50)
                     });
                 }
@@ -1042,21 +1070,19 @@ namespace AiDesktopPets
             if (_sleepParticleTimer >= 1.45)
             {
                 _sleepParticleTimer = 0;
-                Color catSleep = (_currentTheme == AuraTheme.SakuraMacaron) ? Color.FromRgb(255, 204, 226) : Color.FromRgb(198, 186, 255);
-                Color dragonSleep = (_currentTheme == AuraTheme.SakuraMacaron) ? Color.FromRgb(255, 226, 204) : Color.FromRgb(220, 228, 250);
-                EmitSleepParticle(Cat, catSleep, s);
-                EmitSleepParticle(Dragon, dragonSleep, s);
+                for (int i = 0; i < _activePets.Count; i++)
+                {
+                    var p = _activePets[i];
+                    Color sc = GetAuraColorFor(p.Kind, _currentTheme);
+                    EmitSleepParticle(p, Color.FromArgb(220, (byte)Math.Min(255, sc.R + 40), (byte)Math.Min(255, sc.G + 40), (byte)Math.Min(255, sc.B + 40)), s);
+                }
             }
 
             for (int i = _particles.Count - 1; i >= 0; i--)
             {
                 var p = _particles[i];
                 p.Life += dt;
-                if (p.Life >= p.MaxLife)
-                {
-                    _particles.RemoveAt(i);
-                    continue;
-                }
+                if (p.Life >= p.MaxLife) { _particles.RemoveAt(i); continue; }
                 p.X += p.Vx * dt;
                 p.Y += p.Vy * dt;
                 p.Vx *= (1.0 - 0.8 * dt);
@@ -1103,9 +1129,7 @@ namespace AiDesktopPets
                 {
                     X = pet.X + 4.5 * s,
                     Y = FloorY - 7.5 * s,
-                    Vx = 6.0,
-                    Vy = -14.0,
-                    MaxLife = 1.6,
+                    Vx = 6.0, Vy = -14.0, MaxLife = 1.6,
                     Kind = "text",
                     Text = (_rng.Next(2) == 0) ? "z" : "Z",
                     Color = color,
@@ -1116,10 +1140,11 @@ namespace AiDesktopPets
 
         public void Render(DrawingContext dc, AppSettings settings, bool isHoveringStage)
         {
+            int n = _activePets.Count;
+            if (n == 0) return;
+
             double s = settings.PixelScale;
             _currentTheme = (AuraTheme)settings.AuraThemeMode;
-            Color catCol = GetAuraColorFor(Cat.Kind, _currentTheme);
-            Color dragonCol = GetAuraColorFor(Dragon.Kind, _currentTheme);
             Color accentCol = GetThemeAccentColor(_currentTheme);
             Color musicAccent = GetMusicAccentColor();
 
@@ -1128,90 +1153,104 @@ namespace AiDesktopPets
             {
                 if (IsDualSynergy)
                 {
-                    double midX = (Cat.X + Dragon.X) * 0.5;
-                    double spanRx = Math.Max(13.0 * s, Math.Abs(Dragon.X - Cat.X) * 0.5 + 10.0 * s);
-                    PixelArt.DrawFloorAura(dc, midX - 2.0 * s, FloorY + 1.0, spanRx, 2.8 * s, catCol, 0.90, AnimTime, true);
-                    PixelArt.DrawFloorAura(dc, midX + 2.0 * s, FloorY + 1.0, spanRx * 0.88, 2.4 * s, dragonCol, 0.88, AnimTime + 1.1, true);
+                    double minPetX = _activePets[0].X;
+                    double maxPetX = _activePets[n - 1].X;
+                    double midX = (minPetX + maxPetX) * 0.5;
+                    double spanRx = Math.Max(13.0 * s, Math.Abs(maxPetX - minPetX) * 0.5 + 10.0 * s);
+                    Color leftCol = GetAuraColorFor(_activePets[0].Kind, _currentTheme);
+                    Color rightCol = GetAuraColorFor(_activePets[n - 1].Kind, _currentTheme);
+                    PixelArt.DrawFloorAura(dc, midX - 2.0 * s, FloorY + 1.0, spanRx, 2.8 * s, leftCol, 0.90, AnimTime, true);
+                    PixelArt.DrawFloorAura(dc, midX + 2.0 * s, FloorY + 1.0, spanRx * 0.88, 2.4 * s, rightCol, 0.88, AnimTime + 1.1, true);
                 }
                 else
                 {
-                    DrawPetAura(dc, Cat, catCol, accentCol, s);
-                    DrawPetAura(dc, Dragon, dragonCol, accentCol, s);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var p = _activePets[i];
+                        DrawPetAura(dc, p, GetAuraColorFor(p.Kind, _currentTheme), accentCol, s);
+                    }
                 }
             }
 
             // 2. Grounding shadows
-            DrawShadow(dc, Cat, s);
-            DrawShadow(dc, Dragon, s);
+            for (int i = 0; i < n; i++) DrawShadow(dc, _activePets[i], s);
 
-            // 3. Synergy Theatre behind-pet props (Rocket, Alchemy Circle/Crystal, Dual Laptops) OR Solo Laptops
+            // 3. Behind-pet props (Synergy Theatre props OR Solo Laptops)
             if (IsDualSynergy)
             {
-                Theatre.RenderBehindPets(dc, StageWidth, FloorY, s, Cat, Dragon, AnimTime);
+                Theatre.RenderBehindPets(dc, StageWidth, FloorY, s, _activePets, AnimTime);
             }
             else if (!IsFeedingSnack)
             {
-                if (Cat.Activity == PetActivity.Working && !Cat.IsDragged)
+                for (int i = 0; i < n; i++)
                 {
-                    double lx = Cat.FacingRight ? (Cat.X + 7.2 * s) : (Cat.X - 13.2 * s);
-                    PixelArt.DrawMiniLaptop(dc, Math.Round(lx), Math.Round(FloorY - 3.0 * s), s, false, AnimTime);
-                }
-                if (Dragon.Activity == PetActivity.Working && !Dragon.IsDragged)
-                {
-                    double lx = Dragon.FacingRight ? (Dragon.X + 7.2 * s) : (Dragon.X - 13.2 * s);
-                    PixelArt.DrawMiniLaptop(dc, Math.Round(lx), Math.Round(FloorY - 3.0 * s), s, true, AnimTime);
+                    var p = _activePets[i];
+                    if (p.Activity == PetActivity.Working && !p.IsDragged)
+                    {
+                        double lx = p.FacingRight ? (p.X + 7.0 * s) : (p.X - 13.0 * s);
+                        PixelArt.DrawMiniLaptop(dc, Math.Round(lx), Math.Round(FloorY - 3.0 * s), s, (i % 2 == 1), AnimTime + i * 0.3);
+                    }
                 }
             }
 
-            // 4. QQ Penguin / WeChat Green Bubble Guest Companion!
+            // 4. Guest Companion (QQ Penguin / WeChat Green Bubble)
             RenderGuestCompanion(dc, s);
 
-            // 5. Draw Cat & Dragon (+ Wardrobe Accessories!)
-            if (Cat.IsStackedOnPartner)
+            // 5. Draw all active pets (sorted bottom-to-top by StackTier so 2/3/4-tier tower overlaps cleanly!)
+            for (int i = 0; i < n; i++) _drawOrderBuf[i] = _activePets[i];
+            if (IsStackingNow)
             {
-                DrawPet(dc, Dragon, settings, s);
-                DrawPet(dc, Cat, settings, s);
+                for (int i = 0; i < n - 1; i++)
+                {
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        if (_drawOrderBuf[j].StackTier < _drawOrderBuf[i].StackTier)
+                        {
+                            var tmp = _drawOrderBuf[i];
+                            _drawOrderBuf[i] = _drawOrderBuf[j];
+                            _drawOrderBuf[j] = tmp;
+                        }
+                    }
+                }
             }
-            else
+            for (int i = 0; i < n; i++)
             {
-                DrawPet(dc, Cat, settings, s);
-                DrawPet(dc, Dragon, settings, s);
+                DrawPet(dc, _drawOrderBuf[i], settings, s, n);
             }
 
-            // 5b. Interactive Snack Prop in center floor!
+            // 5b. Interactive Snack Prop
             if (IsFeedingSnack)
             {
                 double snackCx = StageWidth * 0.5;
                 double snackY = GetSnackDrawY(s);
                 double elevRatio = Math.Max(0.4, 1.0 - (FloorY - snackY) / (18.0 * s));
-                dc.DrawEllipse(
-                    PixelArt.GetBrush(Color.FromArgb(68, 12, 14, 24)),
-                    null,
-                    new Point(snackCx, FloorY + 0.5),
-                    4.2 * s * elevRatio,
-                    1.0 * s * elevRatio);
+                dc.DrawEllipse(PixelArt.GetBrush(Color.FromArgb(68, 12, 14, 24)), null, new Point(snackCx, FloorY + 0.5), 4.2 * s * elevRatio, 1.0 * s * elevRatio);
                 PixelArtExtras.DrawSnackProp(dc, snackCx, snackY, s, _activeSnack, GetSnackBiteStage(), AnimTime);
             }
 
-            // 6. Synergy Theatre foreground gear & enemies (Knight Armor + Swords + Bugs, Hard Hats, Wizard Hats, Ping-Pong Ball!)
+            // 6. Synergy Theatre foreground gear & enemies
             if (IsDualSynergy)
             {
-                Theatre.RenderInFrontOfPets(dc, FloorY, s, Cat, Dragon, AnimTime);
+                Theatre.RenderInFrontOfPets(dc, FloorY, s, _activePets, AnimTime);
             }
 
-            // 7. Overhead badges (and cute BUSY sign when WeChat visits busy pets!)
+            // 7. Overhead badges
             if (settings.ShowStatusBadges)
             {
-                DrawOverheadBadge(dc, Cat, catCol, s);
-                DrawOverheadBadge(dc, Dragon, dragonCol, s);
-                if (_renderedGuest == GuestKind.WeChatBubble && _guestPresence > 0.5 && (_agySnap.IsBusy || _codexSnap.IsBusy))
+                PetEntity firstBusy = null;
+                for (int i = 0; i < n; i++)
                 {
-                    PetEntity busyPet = _agySnap.IsBusy ? Cat : Dragon;
-                    PixelArtExtras.DrawMiniBusySign(dc, busyPet.X, FloorY - busyPet.Elevation - 16.5 * s, s);
+                    var p = _activePets[i];
+                    DrawOverheadBadge(dc, p, GetAuraColorFor(p.Kind, _currentTheme), s, n);
+                    if (firstBusy == null && _activeSnaps[i].IsBusy) firstBusy = p;
+                }
+                if (_renderedGuest == GuestKind.WeChatBubble && _guestPresence > 0.5 && firstBusy != null)
+                {
+                    PixelArtExtras.DrawMiniBusySign(dc, firstBusy.X, FloorY - firstBusy.Elevation - 16.5 * s, s);
                 }
             }
 
-            // 8. Floating particles, optional Mini Pomodoro Countdown & gentle Health/Stretch Banner
+            // 8. Floating particles, Mini Pomodoro & Health Banner
             RenderParticles(dc, s);
             if (settings.EnablePomodoro && settings.HealthRemindMinutes > 0 && PomodoroRemainingSeconds > 0 && !HasActiveBanner)
             {
@@ -1222,18 +1261,14 @@ namespace AiDesktopPets
                 RenderHealthBanner(dc, accentCol);
             }
 
-            // 9. Collapsible Dynamic Music Widget (Expanded Bar OR Mini Pixel Note Cube; auto-hidden when player is closed!)
+            // 9. Collapsible Dynamic Music Widget
             if (ShouldShowMusicWidget(settings, isHoveringStage))
             {
                 if (settings.MusicBarCollapsed)
                 {
                     bool cubeHover = (HoveredMusicBtn == MusicButtonHit.MiniCube);
                     PixelArtExtras.DrawMiniMusicNoteCube(dc, MiniMusicRect, _musicSnap.IsPlaying, cubeHover, AnimTime, musicAccent);
-                    // Hovering the collapsed pixel music-note cube peeks the live track name neatly!
-                    if (cubeHover)
-                    {
-                        RenderMiniCubeTrackPeek(dc, musicAccent);
-                    }
+                    if (cubeHover) RenderMiniCubeTrackPeek(dc, musicAccent);
                 }
                 else
                 {
@@ -1250,35 +1285,23 @@ namespace AiDesktopPets
             {
                 _cachedTrackText = peek;
                 _cachedTrackPlaying = _musicSnap.IsPlaying;
-                _cachedTrackFt = new FormattedText(
-                    peek,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    TrackTypeface,
-                    10.5,
-                    Brushes.White,
-                    1.0);
+                _cachedTrackFt = new FormattedText(peek, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, TrackTypeface, 10.5, Brushes.White, 1.0);
             }
-
-            double padX = 7.0;
-            double padY = 3.0;
+            double padX = 7.0, padY = 3.0;
             double w = _cachedTrackFt.Width + padX * 2;
             double h = _cachedTrackFt.Height + padY * 2;
             double x = Math.Max(4.0, MiniMusicRect.Left - w - 6.0);
             double y = Math.Round(MiniMusicRect.Top + (MiniMusicRect.Height - h) * 0.5);
-            dc.DrawRoundedRectangle(
-                PixelArt.GetBrush(Color.FromArgb(224, 18, 20, 32)),
-                PixelArt.GetPen(Color.FromArgb(190, accent.R, accent.G, accent.B), 1.0),
-                new Rect(Math.Round(x), y, Math.Round(w), Math.Round(h)),
-                6, 6);
+            dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(224, 18, 20, 32)), PixelArt.GetPen(Color.FromArgb(190, accent.R, accent.G, accent.B), 1.0), new Rect(Math.Round(x), y, Math.Round(w), Math.Round(h)), 6, 6);
             dc.DrawText(_cachedTrackFt, new Point(Math.Round(x + padX), Math.Round(y + padY)));
         }
 
         private void RenderGuestCompanion(DrawingContext dc, double s)
         {
             if (_renderedGuest == GuestKind.None || _guestPresence <= 0.03) return;
+            bool anyBusy = false;
+            for (int i = 0; i < _activeSnaps.Count; i++) if (_activeSnaps[i].IsBusy) { anyBusy = true; break; }
 
-            bool anyBusy = _agySnap.IsBusy || _codexSnap.IsBusy;
             dc.PushOpacity(Math.Min(1.0, _guestPresence));
             if (_guestPresence < 0.98)
             {
@@ -1287,14 +1310,8 @@ namespace AiDesktopPets
                 dc.PushTransform(st);
             }
 
-            if (_renderedGuest == GuestKind.QQPenguin)
-            {
-                PixelArtExtras.DrawQQPenguin(dc, _guestX, FloorY, s, AnimTime, anyBusy, _guestLeaving);
-            }
-            else if (_renderedGuest == GuestKind.WeChatBubble)
-            {
-                PixelArtExtras.DrawWeChatBubble(dc, _guestX, FloorY, s, AnimTime, anyBusy, _guestLeaving);
-            }
+            if (_renderedGuest == GuestKind.QQPenguin) PixelArtExtras.DrawQQPenguin(dc, _guestX, FloorY, s, AnimTime, anyBusy, _guestLeaving);
+            else if (_renderedGuest == GuestKind.WeChatBubble) PixelArtExtras.DrawWeChatBubble(dc, _guestX, FloorY, s, AnimTime, anyBusy, _guestLeaving);
 
             if (_guestPresence < 0.98) dc.Pop();
             dc.Pop();
@@ -1306,34 +1323,22 @@ namespace AiDesktopPets
             Color borderCol = _musicSnap.IsPlaying
                 ? Color.FromArgb(195, accent.R, accent.G, accent.B)
                 : Color.FromArgb(145, 146, 154, 190);
-            dc.DrawRoundedRectangle(
-                PixelArt.GetBrush(Color.FromArgb(215, 16, 18, 28)),
-                PixelArt.GetPen(borderCol, 1.0),
-                r, 8.0, 8.0);
-
+            dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(215, 16, 18, 28)), PixelArt.GetPen(borderCol, 1.0), r, 8.0, 8.0);
             PixelArt.DrawMiniEqualizer(dc, r.Left + 8.0, r.Bottom - 7.0, _musicSnap.IsPlaying, AnimTime, accent);
 
             double textLeft = r.Left + 23.0;
             double textMaxW = Math.Max(30.0, PrevBtnRect.Left - textLeft - 4.0);
             string track = _musicSnap.DisplayTrack;
 
-            // Reuse cached FormattedText until song title or play state actually changes!
             if (_cachedTrackFt == null || _cachedTrackText != track || _cachedTrackPlaying != _musicSnap.IsPlaying)
             {
                 _cachedTrackText = track;
                 _cachedTrackPlaying = _musicSnap.IsPlaying;
-                _cachedTrackFt = new FormattedText(
-                    track,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    TrackTypeface,
-                    11.0,
-                    PixelArt.GetBrush(_musicSnap.IsPlaying ? Color.FromRgb(236, 244, 255) : Color.FromRgb(176, 184, 206)),
-                    1.0);
+                _cachedTrackFt = new FormattedText(track, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, TrackTypeface, 11.0,
+                    PixelArt.GetBrush(_musicSnap.IsPlaying ? Color.FromRgb(236, 244, 255) : Color.FromRgb(176, 184, 206)), 1.0);
             }
 
             dc.PushClip(_trackClipGeo);
-
             double scrollOffset = 0;
             if (_cachedTrackFt.Width > textMaxW)
             {
@@ -1349,29 +1354,16 @@ namespace AiDesktopPets
             DrawMediaBtn(dc, PlayBtnRect, _musicSnap.IsPlaying ? "pause" : "play", HoveredMusicBtn == MusicButtonHit.PlayPause, _musicSnap.IsPlaying, accent);
             DrawMediaBtn(dc, NextBtnRect, "next", HoveredMusicBtn == MusicButtonHit.Next, false, accent);
 
-            // Collapse ("–") button on the far right to shrink into the Pixel Music-Note Cube!
             if (HoveredMusicBtn == MusicButtonHit.Collapse)
-            {
                 dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(110, 130, 148, 210)), null, CollapseBtnRect, 5.0, 5.0);
-            }
-            PixelArtExtras.DrawCollapseButtonIcon(
-                dc,
-                CollapseBtnRect.Left + CollapseBtnRect.Width * 0.5,
-                CollapseBtnRect.Top + CollapseBtnRect.Height * 0.5,
+            PixelArtExtras.DrawCollapseButtonIcon(dc, CollapseBtnRect.Left + CollapseBtnRect.Width * 0.5, CollapseBtnRect.Top + CollapseBtnRect.Height * 0.5,
                 HoveredMusicBtn == MusicButtonHit.Collapse ? Colors.White : Color.FromRgb(166, 176, 206));
         }
 
         private static void DrawMediaBtn(DrawingContext dc, Rect rect, string iconKind, bool hovered, bool activeAccent, Color accentColor)
         {
-            if (hovered)
-            {
-                dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(110, 130, 148, 210)), null, rect, 5.0, 5.0);
-            }
-            else if (activeAccent)
-            {
-                dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(55, accentColor.R, accentColor.G, accentColor.B)), null, rect, 5.0, 5.0);
-            }
-
+            if (hovered) dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(110, 130, 148, 210)), null, rect, 5.0, 5.0);
+            else if (activeAccent) dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(55, accentColor.R, accentColor.G, accentColor.B)), null, rect, 5.0, 5.0);
             Color iconCol = hovered ? Colors.White : (activeAccent ? accentColor : Color.FromRgb(210, 218, 238));
             PixelArt.DrawMediaButtonIcon(dc, rect.Left + rect.Width * 0.5, rect.Top + rect.Height * 0.5, iconKind, iconCol);
         }
@@ -1382,40 +1374,32 @@ namespace AiDesktopPets
             Color c = (pet.Activity == PetActivity.NeedsAttention) ? AlertAura : campColor;
             double intensity = 0.0;
             bool beam = false;
-
             switch (pet.Activity)
             {
-                case PetActivity.Offline: intensity = (pet.IsMusicDancing || IsFeedingSnack) ? 0.55 : 0.0; break;
-                case PetActivity.Idle: intensity = pet.IsMusicDancing ? 0.65 : (pet.IsLoafing ? 0.14 : 0.25); break;
-                case PetActivity.Thinking: intensity = 0.65; break;
-                case PetActivity.Working: intensity = 0.92; beam = true; break;
+                case PetActivity.Offline:        intensity = (pet.IsMusicDancing || IsFeedingSnack) ? 0.55 : 0.0; break;
+                case PetActivity.Idle:           intensity = pet.IsMusicDancing ? 0.65 : (pet.IsLoafing ? 0.14 : 0.25); break;
+                case PetActivity.Thinking:       intensity = 0.65; break;
+                case PetActivity.Working:        intensity = 0.92; beam = true; break;
                 case PetActivity.NeedsAttention: intensity = 0.95; beam = true; break;
-                case PetActivity.Completed: intensity = 0.80; break;
+                case PetActivity.Completed:      intensity = 0.80; break;
             }
-
             if (pet.IsMusicDancing && pet.Activity == PetActivity.Idle)
             {
                 double beatPulse = 0.72 + 0.28 * Math.Abs(Math.Sin(AnimTime * 1.96 * Math.PI));
                 PixelArt.DrawFloorAura(dc, pet.X, FloorY + 1.0, 9.8 * s * beatPulse, 2.2 * s, accentColor, 0.58, AnimTime, false);
             }
-
             if ((pet.HappyTimer > 0 || IsFeedingSnack) && intensity < 0.55) intensity = 0.55;
-            PixelArt.DrawFloorAura(dc, pet.X, FloorY + 1.0, 9.5 * s, 2.2 * s, c, intensity, AnimTime + (pet.Kind == AgentKind.Codex ? 1.5 : 0.0), beam);
+            PixelArt.DrawFloorAura(dc, pet.X, FloorY + 1.0, 9.5 * s, 2.2 * s, c, intensity, AnimTime + pet.SlotIndex * 1.1, beam);
         }
 
         private void DrawShadow(DrawingContext dc, PetEntity pet, double s)
         {
             if (pet.IsStackedOnPartner) return;
             double shrink = Math.Max(0.45, 1.0 - pet.Elevation / (26.0 * s));
-            dc.DrawEllipse(
-                PixelArt.GetBrush(Color.FromArgb(75, 10, 12, 22)),
-                null,
-                new Point(pet.X, FloorY + 0.5),
-                6.5 * s * shrink,
-                1.3 * s * shrink);
+            dc.DrawEllipse(PixelArt.GetBrush(Color.FromArgb(75, 10, 12, 22)), null, new Point(pet.X, FloorY + 0.5), 6.5 * s * shrink, 1.3 * s * shrink);
         }
 
-        private void DrawPet(DrawingContext dc, PetEntity pet, AppSettings settings, double s)
+        private void DrawPet(DrawingContext dc, PetEntity pet, AppSettings settings, double s, int totalOnStage)
         {
             double spriteW = 16.0 * s;
             double spriteH = 11.0 * s;
@@ -1439,7 +1423,7 @@ namespace AiDesktopPets
                         : PetPose.Stand;
                 }
             }
-            bool cape = IsStackingNow && pet.IsStackedOnPartner;
+            bool cape = IsStackingNow && (pet.StackTier == totalOnStage - 1) && pet.IsStackedOnPartner;
 
             double scaleY = pet.ScaleY;
             double scaleX = 1.0 + (1.0 - scaleY) * 0.55;
@@ -1462,6 +1446,11 @@ namespace AiDesktopPets
                 pushes++;
             }
 
+            bool wearingTheatreHat = IsDualSynergy &&
+                (Theatre.ActiveScene == SynergyScene.BugBattle ||
+                 Theatre.ActiveScene == SynergyScene.RocketBuild ||
+                 Theatre.ActiveScene == SynergyScene.ObsidianAlchemy);
+
             if (pet.Kind == AgentKind.Antigravity)
             {
                 PixelArt.DrawPurpleCat(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, cape, opacity);
@@ -1470,32 +1459,29 @@ namespace AiDesktopPets
             {
                 PixelArt.DrawOrangeCrab(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, cape, opacity);
             }
+            else if (pet.Kind == AgentKind.DeepSeek)
+            {
+                bool spoutBoost = !wearingTheatreHat && (pet.Activity == PetActivity.Working || IsDualSynergy || fullDance || pet.HappyTimer > 0);
+                PixelArt.DrawBlueWhale(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, spoutBoost, cape, opacity);
+            }
             else
             {
                 bool flameBoost = (pet.Activity == PetActivity.Working || IsDualSynergy || fullDance);
                 PixelArt.DrawWhiteDragon(dc, originX, originY, s, pet.FacingRight, pose, eyes, AnimTime, blush, flameBoost, cape, opacity);
             }
 
-            // Draw Wardrobe Accessory over active pet unless SynergyTheatre helmet/hat is active!
-            bool wearingTheatreHat = IsDualSynergy &&
-                (Theatre.ActiveScene == SynergyScene.BugBattle ||
-                 Theatre.ActiveScene == SynergyScene.RocketBuild ||
-                 Theatre.ActiveScene == SynergyScene.ObsidianAlchemy);
             if (settings.AccessoryMode != (int)AccessoryStyle.None && !wearingTheatreHat)
             {
                 double accFootY = footY + ((pose == PetPose.Loaf) ? 2.0 * s : 0.0);
                 if (opacity < 0.999) dc.PushOpacity(opacity);
-                PixelArtExtras.DrawAccessory(
-                    dc, pet.X, accFootY, s, pet.FacingRight,
-                    pet.Kind,
-                    (AccessoryStyle)settings.AccessoryMode, AnimTime);
+                PixelArtExtras.DrawAccessory(dc, pet.X, accFootY, s, pet.FacingRight, pet.Kind, (AccessoryStyle)settings.AccessoryMode, AnimTime);
                 if (opacity < 0.999) dc.Pop();
             }
 
             while (pushes-- > 0) dc.Pop();
         }
 
-        private void DrawOverheadBadge(DrawingContext dc, PetEntity pet, Color campColor, double s)
+        private void DrawOverheadBadge(DrawingContext dc, PetEntity pet, Color campColor, double s, int totalOnStage)
         {
             if (pet.HasPartnerStackedOnMe) return;
             double headY = FloorY - pet.Elevation - 14.5 * s;
@@ -1516,13 +1502,11 @@ namespace AiDesktopPets
                     double dy = (i == lit) ? -2.0 : 0.0;
                     byte alpha = (i == lit) ? (byte)245 : (byte)130;
                     Color dcColor = Color.FromArgb(alpha, campColor.R, campColor.G, campColor.B);
-                    dc.DrawRectangle(
-                        PixelArt.GetBrush(dcColor),
-                        null,
+                    dc.DrawRectangle(PixelArt.GetBrush(dcColor), null,
                         new Rect(Math.Round(pet.X + (i - 1) * dotSize * 1.9 - dotSize * 0.5), Math.Round(headY + dy), dotSize, dotSize));
                 }
             }
-            else if (IsDualSynergy && pet.IsStackedOnPartner)
+            else if (IsDualSynergy && pet.IsStackedOnPartner && pet.StackTier == totalOnStage - 1)
             {
                 double bob = Math.Sin(AnimTime * 5.0) * 2.2;
                 PixelArt.DrawPixelIcon(dc, pet.X, headY - 1.2 * s + bob, Math.Max(1.8, s * 0.65), "star", Color.FromRgb(255, 224, 110), 0.98);
@@ -1531,8 +1515,9 @@ namespace AiDesktopPets
 
         private void RenderParticles(DrawingContext dc, double s)
         {
-            foreach (var p in _particles)
+            for (int i = 0; i < _particles.Count; i++)
             {
+                var p = _particles[i];
                 double t = p.Life / p.MaxLife;
                 double alpha = (t < 0.2) ? (t / 0.2) : (1.0 - (t - 0.2) / 0.8);
                 if (alpha <= 0.02) continue;
@@ -1544,21 +1529,13 @@ namespace AiDesktopPets
                 }
                 else if (p.Kind == "text")
                 {
-                    // Reuse cached FormattedText & fade via PushOpacity (zero per-frame glyph allocation!)
                     double fSize = Math.Round(Math.Max(9.0, p.Size > 5 ? p.Size : s * 2.5));
                     string cacheKey = p.Text + "|" + p.Color.R + "," + p.Color.G + "," + p.Color.B + "|" + fSize;
                     FormattedText ft;
                     if (!_particleTextCache.TryGetValue(cacheKey, out ft))
                     {
                         if (_particleTextCache.Count > 64) _particleTextCache.Clear();
-                        ft = new FormattedText(
-                            p.Text,
-                            CultureInfo.InvariantCulture,
-                            FlowDirection.LeftToRight,
-                            PixelTypeface,
-                            fSize,
-                            PixelArt.GetBrush(p.Color),
-                            1.0);
+                        ft = new FormattedText(p.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, PixelTypeface, fSize, PixelArt.GetBrush(p.Color), 1.0);
                         _particleTextCache[cacheKey] = ft;
                     }
                     dc.PushOpacity(alpha);
@@ -1580,28 +1557,15 @@ namespace AiDesktopPets
             if (_cachedPomoFt == null || _cachedPomoText != txt)
             {
                 _cachedPomoText = txt;
-                _cachedPomoFt = new FormattedText(
-                    txt,
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    PixelTypeface,
-                    10.5,
-                    PixelArt.GetBrush(Color.FromRgb(255, 224, 214)),
-                    1.0);
+                _cachedPomoFt = new FormattedText(txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, PixelTypeface, 10.5, PixelArt.GetBrush(Color.FromRgb(255, 224, 214)), 1.0);
             }
-
-            double padX = 6.0;
-            double padY = 2.5;
+            double padX = 6.0, padY = 2.5;
             double w = Math.Round(_cachedPomoFt.Width + padX * 2);
             double h = Math.Round(_cachedPomoFt.Height + padY * 2);
             double x = Math.Round(StageWidth - w - 6.0);
             double y = 5.0;
 
-            dc.DrawRoundedRectangle(
-                PixelArt.GetBrush(Color.FromArgb(196, 22, 22, 34)),
-                PixelArt.GetPen(Color.FromArgb(165, 255, 134, 114), 1.0),
-                new Rect(x, y, w, h),
-                6, 6);
+            dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(196, 22, 22, 34)), PixelArt.GetPen(Color.FromArgb(165, 255, 134, 114), 1.0), new Rect(x, y, w, h), 6, 6);
             dc.DrawText(_cachedPomoFt, new Point(Math.Round(x + padX), Math.Round(y + padY)));
         }
 
@@ -1609,31 +1573,18 @@ namespace AiDesktopPets
         {
             if (_bannerFt == null)
             {
-                _bannerFt = new FormattedText(
-                    _bannerText,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    TrackTypeface,
-                    11.5,
-                    Brushes.White,
-                    1.0);
+                _bannerFt = new FormattedText(_bannerText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, TrackTypeface, 11.5, Brushes.White, 1.0);
             }
-
             double alpha = (_bannerTimer < 1.2) ? Math.Max(0.0, _bannerTimer / 1.2) : 1.0;
             double bob = Math.Sin(AnimTime * 3.2) * 2.0;
-            double padX = 10.0;
-            double padY = 4.0;
+            double padX = 10.0, padY = 4.0;
             double w = _bannerFt.Width + padX * 2;
             double h = _bannerFt.Height + padY * 2;
             double x = Math.Round((StageWidth - w) * 0.5);
             double y = Math.Round(6.0 + bob);
 
             dc.PushOpacity(alpha);
-            dc.DrawRoundedRectangle(
-                PixelArt.GetBrush(Color.FromArgb(228, 18, 22, 34)),
-                PixelArt.GetPen(Color.FromArgb(210, accentCol.R, accentCol.G, accentCol.B), 1.2),
-                new Rect(x, y, Math.Round(w), Math.Round(h)),
-                8, 8);
+            dc.DrawRoundedRectangle(PixelArt.GetBrush(Color.FromArgb(228, 18, 22, 34)), PixelArt.GetPen(Color.FromArgb(210, accentCol.R, accentCol.G, accentCol.B), 1.2), new Rect(x, y, Math.Round(w), Math.Round(h)), 8, 8);
             dc.DrawText(_bannerFt, new Point(Math.Round(x + padX), Math.Round(y + padY)));
             dc.Pop();
         }

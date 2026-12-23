@@ -1,6 +1,6 @@
 <div align="center">
 
-# AI Desktop Pets — 紫猫 & 白龙 & 小螃蟹 Windows 像素桌面宠物
+# AI Desktop Pets — 紫猫 · 白龙 · 小螃蟹 · 蓝鲸 Windows 像素桌面宠物
 
 **简体中文** | [English](README_EN.md)
 
@@ -8,13 +8,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-5eead4.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-7eb6ff.svg)](#快速开始)
 
-一款超轻量级、纯原生、零外部依赖的 **Windows 10/11 像素桌面宠物**（C# / WPF `SoftwareOnly`，编译后仅约 `215 KB`，零逐帧内存泄漏）。  
-实时监听 **Google Antigravity**、**OpenAI Codex** 与 **Claude Code** 的工作状态，支持 **6 套双宠协同作战剧场**、**网易云 / 汽水 / QQ 音乐原生切歌跳舞**、**宠物小衣橱与零食投喂**、**迷你番茄钟**，以及 **QQ / 微信前台停留彩蛋互动**。
+一款超轻量级、纯原生、零外部依赖的 **Windows 10/11 像素桌面宠物**（C# / WPF `SoftwareOnly`，编译后仅约 `225 KB`，零逐帧内存泄漏）。  
+实时监听 **Google Antigravity**、**OpenAI Codex**、**Claude Code** 与 **DeepSeekHarness (`dsh`)** 四大 AI 编程助手——**你在用哪几个 AI，对应的宠物就会动态出现，最多四宠同台并肩作战！**
 
 <table>
   <tr>
-    <td align="center"><img src="docs/demo-battle.gif" alt="Armored Co-Op Bug Battle" /><br/><sub>⚔️ 双宠武装御敌作战（紫猫 &amp; 白龙）</sub></td>
-    <td align="center"><img src="docs/demo-crab-dance.gif" alt="Claude Crab & Dragon Dance" /><br/><sub>🦀 Claude 小螃蟹 &amp; 白龙 · 听歌热舞 + 喂草莓</sub></td>
+    <td align="center"><img src="docs/demo-battle.gif" alt="All-4 Pets Bug Battle" /><br/><sub>🌟 四宠同台武装御敌作战（紫猫 + 白龙 + 小螃蟹 + 蓝鲸）</sub></td>
+    <td align="center"><img src="docs/demo-crab-dance.gif" alt="Claude Crab & DeepSeek Whale Dance" /><br/><sub>🦀 Claude 小螃蟹 &amp; 🐋 DeepSeek 蓝鲸 · 听歌热舞 + 喂草莓</sub></td>
   </tr>
 </table>
 
@@ -26,11 +26,11 @@
 
 ## 核心特性
 
-### 1. 🐾 三大像素主角 & 灵活主宠阵容（v2.3 新增 Claude 小螃蟹！）
-- **🐱 Antigravity 紫猫** · **🐉 Codex 白龙** · **🦀 Claude 小螃蟹**；
-- 支持 **✨ 智能随动阵容**（自动切换正在干活的 AI 搭档），也可在 **⚙️ 偏好设置** 中自由指定常驻双宠组合；
-- **双通道高可靠监听**：支持官方 Hooks（毫秒级推送）+ 本地 JSONL 日志被动监听（已针对 Windows NTFS 实时写入优化，免配 Hook 也可 1 秒内响应）；
-- **开放通用 Hook 协议**：任何自定义工具（Cursor / Gemini CLI / OpenCode / 本地脚本）均可通过 1 条命令接入驱动桌宠，详见 [docs/HOOK_PROTOCOL.md](docs/HOOK_PROTOCOL.md)。
+### 1. 🐾 四大像素主角 & 「随用随现」动态多宠舞台（v2.4 新增 DeepSeekHarness 蓝鲸！）
+- **🐱 Antigravity 紫猫** · **🐉 Codex 白龙** · **🦀 Claude 小螃蟹** · **🐋 DeepSeek 蓝鲸**（工作/开心时头顶还会喷出像素小水花 💦）；
+- **✨ 随用随现动态阵容（默认）**：自动检测你正在使用四大 AI 中的哪几个，**用 2 个出 2 只、用 3 个出 3 只、4 个全开直接「四宠同台」**，舞台自动平滑加宽、零重叠；也可在 **⚙️ 偏好设置** 中一键锁定 **🌟 四宠常驻同台** 或任意经典双宠组合；
+- **双通道高可靠监听**：官方 Hooks（毫秒级推送）+ 本地日志被动监听（支持 Antigravity `transcript.jsonl`、Codex `rollout-*.jsonl`、Claude `~/.claude/projects/**/*.jsonl`、DeepSeekHarness `~/.dsh/**/*.jsonl` 与 `.jsonl.zst` 实时流增长检测）；
+- **开放扩展架构**：内置 `AgentRegistry` 与通用本地 Hook/UDP 协议（详见 [docs/HOOK_PROTOCOL.md](docs/HOOK_PROTOCOL.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)），为社区预留了 **Zcode、CodeBuddy、WorkBuddy、豆包、Qoder、Cursor、Gemini CLI** 等更多 AI 角色的零门槛扩展位！
 
 ### 2. ⚔️ 双 Agent 协同作战剧场（6 套像素大戏）
 当两位 AI 助手同时工作时（或只安装了单个工具如 **仅 Codex / 仅 Claude Code** 时，通过内置 **🤝 单助手伴跑组队模式** 自动触发），两只宠物会轮播 6 套协同演出：

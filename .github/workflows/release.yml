@@ -43,11 +43,15 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $out3 -ne '{}') {
             throw "claude hook smoke test failed: exit=$LASTEXITCODE out=$out3"
           }
-          $out4 = & $hook.FullName generic Working "ci_test"
+          $out4 = '{"session_id":"ci-dsh","tool_name":"dsh_exec"}' | & $hook.FullName deepseek PreToolUse
           if ($LASTEXITCODE -ne 0 -or $out4 -ne '{}') {
-            throw "generic hook smoke test failed: exit=$LASTEXITCODE out=$out4"
+            throw "deepseek hook smoke test failed: exit=$LASTEXITCODE out=$out4"
           }
-          Write-Host "All 4 hook protocols passed!"
+          $out5 = & $hook.FullName generic Working "ci_test"
+          if ($LASTEXITCODE -ne 0 -or $out5 -ne '{}') {
+            throw "generic hook smoke test failed: exit=$LASTEXITCODE out=$out5"
+          }
+          Write-Host "All 5 hook protocols passed!"
 
           # 2. Verify headless WPF SoftwareOnly preview render & state monitor self-test
           $tmpPng = Join-Path $env:TEMP "ci_preview.png"

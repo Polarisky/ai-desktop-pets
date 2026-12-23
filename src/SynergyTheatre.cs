@@ -9,7 +9,7 @@ namespace AiDesktopPets
     {
         public double X;
         public double Speed;
-        public bool FromLeft; // true = moving right toward Cat; false = moving left toward Dragon
+        public bool FromLeft; // true = moving right toward left flank; false = moving left toward right flank
         public int Kind;      // 0 = Bug Beetle, 1 = 404 Ghost, 2 = Glitch Slime
         public int Hp;
         public double HitFlashTimer;
@@ -24,8 +24,8 @@ namespace AiDesktopPets
     }
 
     /// <summary>
-    /// Multi-scene choreography engine when Antigravity (Cat) & Codex (Dragon) work simultaneously.
-    /// Defaults to BugBattle first, rotating smoothly across enabled scenes every ~20 seconds!
+    /// Multi-scene choreography engine supporting 2, 3, OR all 4 AI pets simultaneously!
+    /// Defaults to BugBattle first, rotating smoothly across enabled scenes every ~20 seconds.
     /// </summary>
     public class SynergyTheatre
     {
@@ -34,7 +34,6 @@ namespace AiDesktopPets
         public SynergyScene ActiveScene { get; private set; }
         public SynergyScene? ForcedScene { get; set; }
         public bool IsStackingNow { get; private set; }
-        public bool DragonOnTop { get; private set; }
         public Action OnBugDefeated { get; set; }
         public Action OnRocketLaunched { get; set; }
 
@@ -42,13 +41,13 @@ namespace AiDesktopPets
         private int _rotationStep;
         private bool _wasActive;
 
-        // Bug Battle state
+        // Bug Battle state (left & right flank knight squads!)
         private readonly List<BattleEnemy> _enemies = new List<BattleEnemy>();
         private double _enemySpawnTimer;
-        private double _catSwingProgress;
-        private double _dragonSwingProgress;
-        private double _catAttackCooldown;
-        private double _dragonAttackCooldown;
+        private double _leftSwingProgress;
+        private double _rightSwingProgress;
+        private double _leftAttackCooldown;
+        private double _rightAttackCooldown;
 
         // Rocket Build state
         private double _rocketProgress;
@@ -57,8 +56,8 @@ namespace AiDesktopPets
         private double _rocketSparkTimer;
 
         // Token Ping-Pong state
-        private double _ballT;       // 0 = Cat side, 1 = Dragon side
-        private int _ballDir = 1;    // +1 Cat->Dragon, -1 Dragon->Cat
+        private double _ballT;       // 0 = leftmost pet, 1 = rightmost pet
+        private int _ballDir = 1;
         private readonly List<TrailDot> _ballTrail = new List<TrailDot>();
         private double _ballTrailTimer;
 
@@ -82,8 +81,8 @@ namespace AiDesktopPets
             IsStackingNow = false;
             _enemies.Clear();
             _ballTrail.Clear();
-            _catSwingProgress = 0;
-            _dragonSwingProgress = 0;
+            _leftSwingProgress = 0;
+            _rightSwingProgress = 0;
             _rocketProgress = 0;
             _rocketLaunchLift = 0;
             _rocketLaunching = false;
@@ -95,19 +94,19 @@ namespace AiDesktopPets
             double floorY,
             double s,
             AppSettings settings,
-            PetEntity cat,
-            PetEntity dragon,
+            IList<PetEntity> pets,
             Action<double, double, string, string, Color, double> emitParticle,
-            out double? catTargetX,
-            out double? dragonTargetX,
-            out bool? catFaceRight,
-            out bool? dragonFaceRight)
+            double?[] targetXs,
+            bool?[] faceRights)
         {
-            catTargetX = null;
-            dragonTargetX = null;
-            catFaceRight = null;
-            dragonFaceRight = null;
+            int n = pets.Count;
+            for (int i = 0; i < n; i++)
+            {
+                targetXs[i] = null;
+                faceRights[i] = null;
+            }
             IsStackingNow = false;
+            if (n < 2) return;
 
             if (!_wasActive)
             {
@@ -149,55 +148,84 @@ namespace AiDesktopPets
             switch (ActiveScene)
             {
                 case SynergyScene.BugBattle:
-                    UpdateBugBattle(dt, stageWidth, floorY, midX, s, cat, dragon, emitParticle,
-                        out catTargetX, out dragonTargetX, out catFaceRight, out dragonFaceRight);
+                    UpdateBugBattle(dt, stageWidth, floorY, midX, s, pets, emitParticle, targetXs, faceRights);
                     break;
 
                 case SynergyScene.RocketBuild:
-                    UpdateRocketBuild(dt, floorY, midX, maxHalfSpan, s, cat, dragon, emitParticle,
-                        out catTargetX, out dragonTargetX, out catFaceRight, out dragonFaceRight);
+                    UpdateRocketBuild(dt, floorY, midX, maxHalfSpan, s, pets, emitParticle, targetXs, faceRights);
                     break;
 
                 case SynergyScene.ObsidianAlchemy:
-                    UpdateAlchemy(dt, floorY, midX, maxHalfSpan, s, cat, dragon, emitParticle,
-                        out catTargetX, out dragonTargetX, out catFaceRight, out dragonFaceRight);
+                    UpdateAlchemy(dt, floorY, midX, maxHalfSpan, s, pets, emitParticle, targetXs, faceRights);
                     break;
 
                 case SynergyScene.TokenPingPong:
-                    UpdatePingPong(dt, floorY, midX, maxHalfSpan, s, cat, dragon, emitParticle,
-                        out catTargetX, out dragonTargetX, out catFaceRight, out dragonFaceRight);
+                    UpdatePingPong(dt, floorY, midX, maxHalfSpan, s, pets, emitParticle, targetXs, faceRights);
                     break;
 
                 case SynergyScene.SideBySideCoding:
-                    {
-                        double spacing = Math.Min(13.5 * s, maxHalfSpan * 0.72);
-                        catTargetX = midX - spacing;
-                        dragonTargetX = midX + spacing;
-                        catFaceRight = true;
-                        dragonFaceRight = false;
-                    }
+                    AssignTwoSidedFormation(n, midX, maxHalfSpan, s, 13.5 * s, 17.5 * s, true, targetXs, faceRights);
                     break;
 
                 case SynergyScene.PlayfulStacking:
                     {
                         IsStackingNow = true;
-                        DragonOnTop = (_rotationStep % 2 == 0);
-                        catTargetX = midX;
-                        dragonTargetX = midX;
-                        catFaceRight = DragonOnTop;
-                        dragonFaceRight = DragonOnTop;
-
-                        if (Math.Abs(cat.X - dragon.X) < 4.0 * s)
+                        bool faceRight = (_rotationStep % 2 == 0);
+                        for (int i = 0; i < n; i++)
                         {
-                            PetEntity top = DragonOnTop ? dragon : cat;
-                            PetEntity bottom = DragonOnTop ? cat : dragon;
-                            top.IsStackedOnPartner = true;
-                            bottom.HasPartnerStackedOnMe = true;
-                            double stackHeight = 8.4 * s;
-                            top.Elevation += (stackHeight - top.Elevation) * Math.Min(1.0, dt * 14.0);
+                            targetXs[i] = midX;
+                            faceRights[i] = faceRight;
+                        }
+
+                        // Build a crisp 2, 3, or 4-tier Pixel Pet Tower in the center!
+                        // Rotate bottom-to-top order smoothly on each rotation step.
+                        PetEntity basePet = pets[_rotationStep % n];
+                        bool allAligned = true;
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (Math.Abs(pets[i].X - basePet.X) >= 5.0 * s) { allAligned = false; break; }
+                        }
+                        if (allAligned)
+                        {
+                            for (int tier = 0; tier < n; tier++)
+                            {
+                                PetEntity p = pets[(_rotationStep + tier) % n];
+                                p.StackTier = tier;
+                                p.IsStackedOnPartner = (tier > 0);
+                                p.HasPartnerStackedOnMe = (tier < n - 1);
+                                if (tier > 0)
+                                {
+                                    double stackHeight = tier * 8.1 * s;
+                                    p.Elevation += (stackHeight - p.Elevation) * Math.Min(1.0, dt * 14.0);
+                                }
+                            }
                         }
                     }
                     break;
+            }
+        }
+
+        private static void AssignTwoSidedFormation(
+            int n, double midX, double maxHalfSpan, double s,
+            double innerOffset, double stepSpacing, bool faceInward,
+            double?[] targetXs, bool?[] faceRights)
+        {
+            int leftCount = n / 2;
+            int rightCount = n - leftCount;
+
+            for (int i = 0; i < leftCount; i++)
+            {
+                int rankFromCenter = (leftCount - 1) - i; // 0 = innermost left, 1 = outer left
+                double offset = Math.Min(maxHalfSpan, innerOffset + rankFromCenter * stepSpacing);
+                targetXs[i] = midX - offset;
+                faceRights[i] = faceInward;
+            }
+            for (int j = 0; j < rightCount; j++)
+            {
+                int idx = leftCount + j;
+                double offset = Math.Min(maxHalfSpan, innerOffset + j * stepSpacing);
+                targetXs[idx] = midX + offset;
+                faceRights[idx] = !faceInward;
             }
         }
 
@@ -214,7 +242,6 @@ namespace AiDesktopPets
                 ActiveScene = SynergyScene.BugBattle;
                 return;
             }
-            // Scene 0 in enabled list (BugBattle by default!) plays first, then cycles cleanly!
             ActiveScene = enabled[_rotationStep % enabled.Count];
         }
 
@@ -223,10 +250,10 @@ namespace AiDesktopPets
             _enemies.Clear();
             _ballTrail.Clear();
             _enemySpawnTimer = 0.25;
-            _catSwingProgress = 0;
-            _dragonSwingProgress = 0;
-            _catAttackCooldown = 0;
-            _dragonAttackCooldown = 0;
+            _leftSwingProgress = 0;
+            _rightSwingProgress = 0;
+            _leftAttackCooldown = 0;
+            _rightAttackCooldown = 0;
             _rocketProgress = 0.12;
             _rocketLaunchLift = 0;
             _rocketLaunching = false;
@@ -236,36 +263,33 @@ namespace AiDesktopPets
 
         private void UpdateBugBattle(
             double dt, double stageWidth, double floorY, double midX, double s,
-            PetEntity cat, PetEntity dragon,
+            IList<PetEntity> pets,
             Action<double, double, string, string, Color, double> emitParticle,
-            out double? catTargetX, out double? dragonTargetX, out bool? catFaceRight, out bool? dragonFaceRight)
+            double?[] targetXs, bool?[] faceRights)
         {
-            // Back-to-back heroic knights defending left & right flanks!
-            double flankOffset = 9.0 * s;
-            catTargetX = midX - flankOffset;
-            dragonTargetX = midX + flankOffset;
-            catFaceRight = false;   // Cat guards the LEFT side!
-            dragonFaceRight = true; // Dragon guards the RIGHT side!
+            int n = pets.Count;
+            double maxHalfSpan = Math.Max(10.0 * s, midX - 11.5 * s);
+            // Back-to-back knight squad guarding left & right flanks!
+            AssignTwoSidedFormation(n, midX, maxHalfSpan, s, 9.5 * s, 17.5 * s, false, targetXs, faceRights);
 
-            // Advance active sword swing animations
-            if (_catSwingProgress > 0)
+            if (_leftSwingProgress > 0)
             {
-                _catSwingProgress += dt * 3.0;
-                if (_catSwingProgress >= 1.0) _catSwingProgress = 0;
+                _leftSwingProgress += dt * 3.0;
+                if (_leftSwingProgress >= 1.0) _leftSwingProgress = 0;
             }
-            if (_dragonSwingProgress > 0)
+            if (_rightSwingProgress > 0)
             {
-                _dragonSwingProgress += dt * 3.0;
-                if (_dragonSwingProgress >= 1.0) _dragonSwingProgress = 0;
+                _rightSwingProgress += dt * 3.0;
+                if (_rightSwingProgress >= 1.0) _rightSwingProgress = 0;
             }
-            if (_catAttackCooldown > 0) _catAttackCooldown -= dt;
-            if (_dragonAttackCooldown > 0) _dragonAttackCooldown -= dt;
+            if (_leftAttackCooldown > 0) _leftAttackCooldown -= dt;
+            if (_rightAttackCooldown > 0) _rightAttackCooldown -= dt;
 
-            // Spawn fresh code-world enemies from both flanks (up to 4 active at once)
+            int maxEnemies = (n >= 3) ? 5 : 4;
             _enemySpawnTimer -= dt;
-            if (_enemySpawnTimer <= 0 && _enemies.Count < 4)
+            if (_enemySpawnTimer <= 0 && _enemies.Count < maxEnemies)
             {
-                _enemySpawnTimer = 1.05 + _rng.NextDouble() * 0.75;
+                _enemySpawnTimer = (n >= 3 ? 0.85 : 1.05) + _rng.NextDouble() * 0.65;
                 bool fromLeft = (_enemies.Count % 2 == 0) ? (_rng.Next(2) == 0) : !(_enemies[_enemies.Count - 1].FromLeft);
                 _enemies.Add(new BattleEnemy
                 {
@@ -278,6 +302,8 @@ namespace AiDesktopPets
                 });
             }
 
+            PetEntity leftVanguard = pets[0];
+            PetEntity rightVanguard = pets[n - 1];
             double attackRange = 13.5 * s;
 
             for (int i = _enemies.Count - 1; i >= 0; i--)
@@ -285,7 +311,7 @@ namespace AiDesktopPets
                 var en = _enemies[i];
                 if (en.HitFlashTimer > 0) en.HitFlashTimer -= dt;
 
-                PetEntity defender = en.FromLeft ? cat : dragon;
+                PetEntity defender = en.FromLeft ? leftVanguard : rightVanguard;
                 double stopDist = 9.5 * s;
                 double dist = Math.Abs(defender.X - en.X);
 
@@ -294,37 +320,35 @@ namespace AiDesktopPets
                     en.X += (en.FromLeft ? 1 : -1) * en.Speed * dt;
                 }
 
-                // Trigger hero slash when enemy enters sword reach!
                 if (dist <= attackRange)
                 {
-                    bool canStrike = en.FromLeft ? (_catAttackCooldown <= 0) : (_dragonAttackCooldown <= 0);
+                    bool canStrike = en.FromLeft ? (_leftAttackCooldown <= 0) : (_rightAttackCooldown <= 0);
                     if (canStrike)
                     {
+                        int leftCount = n / 2;
                         if (en.FromLeft)
                         {
-                            _catSwingProgress = 0.05;
-                            _catAttackCooldown = 0.52;
-                            cat.TriggerSquash(1.16);
+                            _leftSwingProgress = 0.05;
+                            _leftAttackCooldown = 0.50;
+                            for (int k = 0; k < leftCount; k++) pets[k].TriggerSquash(1.16);
                         }
                         else
                         {
-                            _dragonSwingProgress = 0.05;
-                            _dragonAttackCooldown = 0.52;
-                            dragon.TriggerSquash(1.16);
+                            _rightSwingProgress = 0.05;
+                            _rightAttackCooldown = 0.50;
+                            for (int k = leftCount; k < n; k++) pets[k].TriggerSquash(1.16);
                         }
 
                         en.Hp--;
                         en.HitFlashTimer = 0.16;
-                        // Knockback!
                         en.X += (en.FromLeft ? -1 : 1) * 4.5 * s;
 
-                        Color hitCol = en.FromLeft ? VioletAura : GoldAura;
+                        Color hitCol = AgentRegistry.GetAuraColor(defender.Kind, AuraTheme.ObsidianClassic);
                         emitParticle(en.X, floorY - 5.5 * s, "star", "", hitCol, Math.Max(1.6, s * 0.5));
 
                         if (en.Hp <= 0)
                         {
                             if (OnBugDefeated != null) OnBugDefeated();
-                            // Victory pixel burst + floating FIX!/PASS popup!
                             string pop = BattlePopups[_rng.Next(BattlePopups.Length)];
                             emitParticle(en.X, floorY - 8.5 * s, "text", pop, en.FromLeft ? Color.FromRgb(208, 186, 255) : Color.FromRgb(255, 224, 128), Math.Max(9.5, s * 2.5));
                             for (int k = 0; k < 4; k++)
@@ -340,15 +364,11 @@ namespace AiDesktopPets
 
         private void UpdateRocketBuild(
             double dt, double floorY, double midX, double maxHalfSpan, double s,
-            PetEntity cat, PetEntity dragon,
+            IList<PetEntity> pets,
             Action<double, double, string, string, Color, double> emitParticle,
-            out double? catTargetX, out double? dragonTargetX, out bool? catFaceRight, out bool? dragonFaceRight)
+            double?[] targetXs, bool?[] faceRights)
         {
-            double spacing = Math.Min(13.5 * s, maxHalfSpan * 0.72);
-            catTargetX = midX - spacing;
-            dragonTargetX = midX + spacing;
-            catFaceRight = true;
-            dragonFaceRight = false;
+            AssignTwoSidedFormation(pets.Count, midX, maxHalfSpan, s, 13.0 * s, 17.5 * s, true, targetXs, faceRights);
 
             if (!_rocketLaunching)
             {
@@ -367,8 +387,7 @@ namespace AiDesktopPets
                     _rocketLaunching = true;
                     _rocketLaunchLift = 0;
                     if (OnRocketLaunched != null) OnRocketLaunched();
-                    cat.Jump(130.0);
-                    dragon.Jump(130.0);
+                    for (int i = 0; i < pets.Count; i++) pets[i].Jump(130.0);
                     emitParticle(midX, floorY - 12.0 * s, "text", "DEPLOY!", SodaMint, Math.Max(10.0, s * 2.5));
                 }
             }
@@ -392,15 +411,11 @@ namespace AiDesktopPets
 
         private void UpdateAlchemy(
             double dt, double floorY, double midX, double maxHalfSpan, double s,
-            PetEntity cat, PetEntity dragon,
+            IList<PetEntity> pets,
             Action<double, double, string, string, Color, double> emitParticle,
-            out double? catTargetX, out double? dragonTargetX, out bool? catFaceRight, out bool? dragonFaceRight)
+            double?[] targetXs, bool?[] faceRights)
         {
-            double spacing = Math.Min(14.0 * s, maxHalfSpan * 0.74);
-            catTargetX = midX - spacing;
-            dragonTargetX = midX + spacing;
-            catFaceRight = true;
-            dragonFaceRight = false;
+            AssignTwoSidedFormation(pets.Count, midX, maxHalfSpan, s, 13.5 * s, 17.5 * s, true, targetXs, faceRights);
 
             _rocketSparkTimer += dt;
             if (_rocketSparkTimer >= 0.24)
@@ -413,43 +428,42 @@ namespace AiDesktopPets
 
         private void UpdatePingPong(
             double dt, double floorY, double midX, double maxHalfSpan, double s,
-            PetEntity cat, PetEntity dragon,
+            IList<PetEntity> pets,
             Action<double, double, string, string, Color, double> emitParticle,
-            out double? catTargetX, out double? dragonTargetX, out bool? catFaceRight, out bool? dragonFaceRight)
+            double?[] targetXs, bool?[] faceRights)
         {
-            double spacing = Math.Min(17.5 * s, maxHalfSpan * 0.88);
-            catTargetX = midX - spacing;
-            dragonTargetX = midX + spacing;
-            catFaceRight = true;
-            dragonFaceRight = false;
+            int n = pets.Count;
+            AssignTwoSidedFormation(n, midX, maxHalfSpan, s, (n <= 2 ? 17.5 : 14.5) * s, 17.5 * s, true, targetXs, faceRights);
+
+            PetEntity leftOuter = pets[0];
+            PetEntity rightOuter = pets[n - 1];
 
             _ballT += _ballDir * dt * 1.45;
             if (_ballT >= 1.0)
             {
                 _ballT = 1.0;
                 _ballDir = -1;
-                dragon.TriggerSquash(1.22);
-                emitParticle(dragon.X - 5.0 * s, floorY - 6.5 * s, "star", "", GoldAura, Math.Max(1.5, s * 0.48));
+                rightOuter.TriggerSquash(1.22);
+                emitParticle(rightOuter.X - 5.0 * s, floorY - 6.5 * s, "star", "", AgentRegistry.GetAuraColor(rightOuter.Kind, AuraTheme.ObsidianClassic), Math.Max(1.5, s * 0.48));
             }
             else if (_ballT <= 0.0)
             {
                 _ballT = 0.0;
                 _ballDir = 1;
-                cat.TriggerSquash(1.22);
-                emitParticle(cat.X + 5.0 * s, floorY - 6.5 * s, "star", "", VioletAura, Math.Max(1.5, s * 0.48));
+                leftOuter.TriggerSquash(1.22);
+                emitParticle(leftOuter.X + 5.0 * s, floorY - 6.5 * s, "star", "", AgentRegistry.GetAuraColor(leftOuter.Kind, AuraTheme.ObsidianClassic), Math.Max(1.5, s * 0.48));
             }
 
-            // Record comet trail
             _ballTrailTimer += dt;
             if (_ballTrailTimer >= 0.03)
             {
                 _ballTrailTimer = 0;
-                Point bp = ComputeBallPos(cat.X, dragon.X, floorY, s);
+                Point bp = ComputeBallPos(leftOuter.X, rightOuter.X, floorY, s);
                 _ballTrail.Add(new TrailDot
                 {
                     X = bp.X,
                     Y = bp.Y,
-                    Color = (_ballDir > 0) ? VioletAura : GoldAura,
+                    Color = (_ballDir > 0) ? AgentRegistry.GetAuraColor(leftOuter.Kind, AuraTheme.ObsidianClassic) : AgentRegistry.GetAuraColor(rightOuter.Kind, AuraTheme.ObsidianClassic),
                     Life = 0.26
                 });
             }
@@ -460,21 +474,19 @@ namespace AiDesktopPets
             }
         }
 
-        private Point ComputeBallPos(double catX, double dragonX, double floorY, double s)
+        private Point ComputeBallPos(double leftX, double rightX, double floorY, double s)
         {
-            double x1 = catX + 6.5 * s;
-            double x2 = dragonX - 6.5 * s;
+            double x1 = leftX + 6.5 * s;
+            double x2 = rightX - 6.5 * s;
             double bx = x1 + (x2 - x1) * _ballT;
-            double arc = Math.Sin(_ballT * Math.PI) * 9.5 * s;
+            double arc = Math.Sin(_ballT * Math.PI) * 10.5 * s;
             double by = floorY - 5.5 * s - arc;
             return new Point(bx, by);
         }
 
-        /// <summary>
-        /// Renders background props / arena effects BEHIND the pets.
-        /// </summary>
-        public void RenderBehindPets(DrawingContext dc, double stageWidth, double floorY, double s, PetEntity cat, PetEntity dragon, double animTime)
+        public void RenderBehindPets(DrawingContext dc, double stageWidth, double floorY, double s, IList<PetEntity> pets, double animTime)
         {
+            if (pets.Count < 2) return;
             double midX = stageWidth * 0.5;
 
             if (ActiveScene == SynergyScene.RocketBuild)
@@ -483,35 +495,37 @@ namespace AiDesktopPets
             }
             else if (ActiveScene == SynergyScene.ObsidianAlchemy)
             {
-                // Grand glowing Obsidian magic circle on the floor + floating prism crystal
                 PixelArt.DrawFloorAura(dc, midX, floorY + 1.0, 16.0 * s, 3.2 * s, VioletAura, 0.95, animTime, true);
                 PixelArt.DrawFloorAura(dc, midX, floorY + 1.0, 11.5 * s, 2.3 * s, GoldAura, 0.90, animTime * 1.4, false);
                 PixelArtExtras.DrawAlchemyCrystal(dc, midX, floorY, s, animTime);
             }
             else if (ActiveScene == SynergyScene.SideBySideCoding)
             {
-                double m = (cat.X + dragon.X) * 0.5;
-                PixelArt.DrawMiniLaptop(dc, Math.Round(m - 6.8 * s), Math.Round(floorY - 3.0 * s), s, false, animTime);
-                PixelArt.DrawMiniLaptop(dc, Math.Round(m + 0.8 * s), Math.Round(floorY - 3.0 * s), s, true, animTime + 0.4);
-                DrawSynergyBeam(dc, cat, dragon, floorY, s, animTime);
+                for (int i = 0; i < pets.Count; i++)
+                {
+                    var p = pets[i];
+                    double lx = p.FacingRight ? (p.X + 6.5 * s) : (p.X - 12.5 * s);
+                    PixelArt.DrawMiniLaptop(dc, Math.Round(lx), Math.Round(floorY - 3.0 * s), s, (i % 2 == 1), animTime + i * 0.35);
+                }
+                DrawSynergyBeam(dc, pets[0], pets[pets.Count - 1], floorY, s, animTime);
             }
         }
 
-        /// <summary>
-        /// Renders knight armor/helmets/weapons, hard hats, wizard hats, enemies, and Token ball IN FRONT of pets!
-        /// </summary>
-        public void RenderInFrontOfPets(DrawingContext dc, double floorY, double s, PetEntity cat, PetEntity dragon, double animTime)
+        public void RenderInFrontOfPets(DrawingContext dc, double floorY, double s, IList<PetEntity> pets, double animTime)
         {
-            double catFootY = floorY - cat.Elevation;
-            double dragonFootY = floorY - dragon.Elevation;
+            int n = pets.Count;
+            if (n < 2) return;
+            int leftCount = n / 2;
 
             if (ActiveScene == SynergyScene.BugBattle)
             {
-                // Knight helmets, shields, and swinging pixel swords (themed to each pet's AgentKind)!
-                PixelArtExtras.DrawKnightGear(dc, cat.X, catFootY, s, cat.FacingRight, cat.Kind, _catSwingProgress, animTime);
-                PixelArtExtras.DrawKnightGear(dc, dragon.X, dragonFootY, s, dragon.FacingRight, dragon.Kind, _dragonSwingProgress, animTime);
+                for (int i = 0; i < n; i++)
+                {
+                    var p = pets[i];
+                    double swing = (i < leftCount) ? _leftSwingProgress : _rightSwingProgress;
+                    PixelArtExtras.DrawKnightGear(dc, p.X, floorY - p.Elevation, s, p.FacingRight, p.Kind, swing, animTime);
+                }
 
-                // Code-world enemies attacking from left & right!
                 for (int i = 0; i < _enemies.Count; i++)
                 {
                     var en = _enemies[i];
@@ -520,17 +534,22 @@ namespace AiDesktopPets
             }
             else if (ActiveScene == SynergyScene.RocketBuild)
             {
-                PixelArtExtras.DrawHardHat(dc, cat.X, catFootY, s);
-                PixelArtExtras.DrawHardHat(dc, dragon.X, dragonFootY, s);
+                for (int i = 0; i < n; i++)
+                {
+                    var p = pets[i];
+                    PixelArtExtras.DrawHardHat(dc, p.X, floorY - p.Elevation, s);
+                }
             }
             else if (ActiveScene == SynergyScene.ObsidianAlchemy)
             {
-                PixelArtExtras.DrawWizardHat(dc, cat.X, catFootY, s, false);
-                PixelArtExtras.DrawWizardHat(dc, dragon.X, dragonFootY, s, true);
+                for (int i = 0; i < n; i++)
+                {
+                    var p = pets[i];
+                    PixelArtExtras.DrawWizardHat(dc, p.X, floorY - p.Elevation, s, (i % 2 == 1));
+                }
             }
             else if (ActiveScene == SynergyScene.TokenPingPong)
             {
-                // Draw glowing comet trail + Token Energy Orb!
                 for (int i = 0; i < _ballTrail.Count; i++)
                 {
                     var td = _ballTrail[i];
@@ -539,15 +558,15 @@ namespace AiDesktopPets
                     double sz = Math.Max(2.0, s * 0.75 * a);
                     dc.DrawRectangle(PixelArt.GetBrush(tc), null, new Rect(Math.Round(td.X - sz * 0.5), Math.Round(td.Y - sz * 0.5), sz, sz));
                 }
-                Point bp = ComputeBallPos(cat.X, dragon.X, floorY, s);
+                Point bp = ComputeBallPos(pets[0].X, pets[n - 1].X, floorY, s);
                 PixelArtExtras.DrawTokenBall(dc, bp.X, bp.Y, s, _ballDir > 0);
             }
         }
 
-        private static void DrawSynergyBeam(DrawingContext dc, PetEntity cat, PetEntity dragon, double floorY, double s, double animTime)
+        private static void DrawSynergyBeam(DrawingContext dc, PetEntity left, PetEntity right, double floorY, double s, double animTime)
         {
-            double x1 = cat.X + 4.0 * s;
-            double x2 = dragon.X - 4.0 * s;
+            double x1 = left.X + 4.0 * s;
+            double x2 = right.X - 4.0 * s;
             if (x2 - x1 < 4.0 * s) return;
 
             double yBase = floorY - 5.5 * s;

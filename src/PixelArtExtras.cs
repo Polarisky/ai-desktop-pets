@@ -61,13 +61,14 @@ namespace AiDesktopPets
 
             bool isCat = (kind == AgentKind.Antigravity);
             bool isCrab = (kind == AgentKind.Claude);
+            bool isWhale = (kind == AgentKind.DeepSeek);
 
-            Color steelLight = isCat ? Color.FromRgb(206, 198, 248) : (isCrab ? Color.FromRgb(255, 220, 200) : Color.FromRgb(245, 248, 255));
-            Color steelMid   = isCat ? Color.FromRgb(138, 124, 212) : (isCrab ? Color.FromRgb(218, 128, 96)  : Color.FromRgb(184, 196, 224));
-            Color steelDark  = isCat ? Color.FromRgb(86, 74, 148)   : (isCrab ? Color.FromRgb(148, 72, 52)   : Color.FromRgb(118, 130, 162));
-            Color accent     = isCat ? Color.FromRgb(176, 118, 255) : (isCrab ? Color.FromRgb(255, 134, 92)  : Color.FromRgb(255, 206, 86));
-            Color bladeGlow  = isCat ? Color.FromRgb(126, 232, 255) : (isCrab ? Color.FromRgb(255, 146, 108) : Color.FromRgb(255, 196, 82));
-            Color bladeCore  = isCat ? Color.FromRgb(230, 216, 255) : (isCrab ? Color.FromRgb(255, 238, 212) : Color.FromRgb(255, 246, 194));
+            Color steelLight = isCat ? Color.FromRgb(206, 198, 248) : (isCrab ? Color.FromRgb(255, 220, 200) : (isWhale ? Color.FromRgb(196, 232, 255) : Color.FromRgb(245, 248, 255)));
+            Color steelMid   = isCat ? Color.FromRgb(138, 124, 212) : (isCrab ? Color.FromRgb(218, 128, 96)  : (isWhale ? Color.FromRgb(82, 152, 240)  : Color.FromRgb(184, 196, 224)));
+            Color steelDark  = isCat ? Color.FromRgb(86, 74, 148)   : (isCrab ? Color.FromRgb(148, 72, 52)   : (isWhale ? Color.FromRgb(40, 86, 174)   : Color.FromRgb(118, 130, 162)));
+            Color accent     = isCat ? Color.FromRgb(176, 118, 255) : (isCrab ? Color.FromRgb(255, 134, 92)  : (isWhale ? Color.FromRgb(94, 234, 255)  : Color.FromRgb(255, 206, 86)));
+            Color bladeGlow  = isCat ? Color.FromRgb(126, 232, 255) : (isCrab ? Color.FromRgb(255, 146, 108) : (isWhale ? Color.FromRgb(94, 224, 255)  : Color.FromRgb(255, 196, 82)));
+            Color bladeCore  = isCat ? Color.FromRgb(230, 216, 255) : (isCrab ? Color.FromRgb(255, 238, 212) : (isWhale ? Color.FromRgb(226, 252, 255) : Color.FromRgb(255, 246, 194)));
 
             // 1. Knight Helmet resting cleanly across top of head (cols 3..12, leaving ears/horns visible!)
             HBar(dc, ox, oy, 4, 0, 8, s, steelLight);
@@ -720,6 +721,7 @@ namespace AiDesktopPets
             if (style == AccessoryStyle.None) return;
             bool isCat = (kind == AgentKind.Antigravity);
             bool isCrab = (kind == AgentKind.Claude);
+            bool isWhale = (kind == AgentKind.DeepSeek);
 
             const int W = 16;
             bool flipX = facingRight;
@@ -804,8 +806,8 @@ namespace AiDesktopPets
                     Color goldMain  = Color.FromRgb(255, 209, 102); // #FFD166
                     Color goldHi    = Color.FromRgb(255, 241, 168); // #FFF1A8
                     Color goldShade = Color.FromRgb(218, 158, 42);
-                    Color gemColor  = isCat ? Color.FromRgb(244, 62, 128) : (isCrab ? Color.FromRgb(64, 224, 208) : Color.FromRgb(156, 92, 255));
-                    Color gemGlint  = isCat ? Color.FromRgb(255, 198, 224) : (isCrab ? Color.FromRgb(210, 255, 248) : Color.FromRgb(230, 210, 255));
+                    Color gemColor  = isCat ? Color.FromRgb(244, 62, 128) : (isCrab ? Color.FromRgb(64, 224, 208) : (isWhale ? Color.FromRgb(68, 212, 255) : Color.FromRgb(156, 92, 255)));
+                    Color gemGlint  = isCat ? Color.FromRgb(255, 198, 224) : (isCrab ? Color.FromRgb(210, 255, 248) : (isWhale ? Color.FromRgb(220, 250, 255) : Color.FromRgb(230, 210, 255)));
 
                     double crownOx = Math.Round(headCenterX - 2.5 * s);
 
@@ -853,12 +855,12 @@ namespace AiDesktopPets
                 case AccessoryStyle.CatEarHeadphones:
                 {
                     // Sleek pastel pixel headband arching cleanly over the forehead with glowing side earcups
-                    Color bandHi   = isCat ? Color.FromRgb(255, 212, 238) : (isCrab ? Color.FromRgb(255, 234, 208) : Color.FromRgb(255, 238, 168));
-                    Color bandMain = isCat ? Color.FromRgb(224, 152, 232) : (isCrab ? Color.FromRgb(118, 226, 212) : Color.FromRgb(255, 206, 102));
-                    Color cupShell = isCat ? Color.FromRgb(192, 128, 224) : (isCrab ? Color.FromRgb(88, 202, 198)  : Color.FromRgb(106, 228, 204));
-                    Color cupPad   = isCat ? Color.FromRgb(72, 54, 102)   : (isCrab ? Color.FromRgb(64, 52, 52)    : Color.FromRgb(54, 72, 88));
-                    Color cupGlow  = isCat ? Color.FromRgb(255, 134, 206) : (isCrab ? Color.FromRgb(255, 214, 122) : Color.FromRgb(94, 242, 214));
-                    Color cupCore  = isCat ? Color.FromRgb(255, 234, 248) : Color.FromRgb(255, 246, 194);
+                    Color bandHi   = isCat ? Color.FromRgb(255, 212, 238) : (isCrab ? Color.FromRgb(255, 234, 208) : (isWhale ? Color.FromRgb(212, 246, 255) : Color.FromRgb(255, 238, 168)));
+                    Color bandMain = isCat ? Color.FromRgb(224, 152, 232) : (isCrab ? Color.FromRgb(118, 226, 212) : (isWhale ? Color.FromRgb(118, 208, 255) : Color.FromRgb(255, 206, 102)));
+                    Color cupShell = isCat ? Color.FromRgb(192, 128, 224) : (isCrab ? Color.FromRgb(88, 202, 198)  : (isWhale ? Color.FromRgb(74, 174, 248)  : Color.FromRgb(106, 228, 204)));
+                    Color cupPad   = isCat ? Color.FromRgb(72, 54, 102)   : (isCrab ? Color.FromRgb(64, 52, 52)    : (isWhale ? Color.FromRgb(32, 54, 92)    : Color.FromRgb(54, 72, 88)));
+                    Color cupGlow  = isCat ? Color.FromRgb(255, 134, 206) : (isCrab ? Color.FromRgb(255, 214, 122) : (isWhale ? Color.FromRgb(138, 244, 255) : Color.FromRgb(94, 242, 214)));
+                    Color cupCore  = isCat ? Color.FromRgb(255, 234, 248) : (isWhale ? Color.FromRgb(238, 254, 255) : Color.FromRgb(255, 246, 194));
 
                     double glowPulse = 0.72 + 0.28 * Math.Sin(animTime * 5.6);
 

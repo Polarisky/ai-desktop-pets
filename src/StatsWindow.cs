@@ -20,6 +20,7 @@ namespace AiDesktopPets
             AgentSnapshot agy,
             AgentSnapshot codex,
             AgentSnapshot claude,
+            AgentSnapshot deepseek,
             MusicSnapshot music,
             StateMonitor monitor,
             AppSettings settings,
@@ -101,6 +102,10 @@ namespace AiDesktopPets
                 L10n.FormatDuration(stats.ClaudeWorkSeconds) + L10n.T("  (" + stats.ClaudeCompletedCount + " 次完成)", "  (" + stats.ClaudeCompletedCount + " done)"),
                 Color.FromRgb(255, 152, 118)));
             statsStack.Children.Add(MetricRow(
+                L10n.T("🐋 DeepSeek 蓝鲸", "🐋 DeepSeek Whale"),
+                L10n.FormatDuration(stats.DeepSeekWorkSeconds) + L10n.T("  (" + stats.DeepSeekCompletedCount + " 次完成)", "  (" + stats.DeepSeekCompletedCount + " done)"),
+                Color.FromRgb(118, 196, 255)));
+            statsStack.Children.Add(MetricRow(
                 L10n.T("🔥 双核并肩作战时长", "🔥 Co-Op Synergy Time"),
                 L10n.FormatDuration(stats.DualSynergySeconds),
                 Color.FromRgb(94, 234, 212)));
@@ -141,8 +146,8 @@ namespace AiDesktopPets
                     : L10n.T("日志兜底 (端口被占)", "Log Fallback (Port busy)"),
                 Color.FromRgb(166, 206, 255)));
             healthStack.Children.Add(MetricRow(
-                L10n.T("🐱/🐉/🦀 监听通道", "🐱/🐉/🦀 Live Channels"),
-                string.Format("🐱{0}  🐉{1}  🦀{2}", agy.Channel, codex.Channel, claude.Channel),
+                L10n.T("🐱/🐉/🦀/🐋 监听通道", "🐱/🐉/🦀/🐋 Channels"),
+                string.Format("🐱{0} 🐉{1} 🦀{2} 🐋{3}", agy.Channel, codex.Channel, claude.Channel, deepseek.Channel),
                 Color.FromRgb(210, 218, 238)));
             healthStack.Children.Add(MetricRow(
                 L10n.T("🎵 音乐联动 (SMTC)", "🎵 Music (SMTC)"),
@@ -184,7 +189,7 @@ namespace AiDesktopPets
             {
                 try
                 {
-                    string report = BuildSanitizedDiagnostics(agy, codex, claude, music, monitor, settings);
+                    string report = BuildSanitizedDiagnostics(agy, codex, claude, deepseek, music, monitor, settings);
                     Clipboard.SetText(report);
                     copyBtn.Content = L10n.T("✅ 已复制!", "✅ Copied!");
                 }
@@ -216,6 +221,7 @@ namespace AiDesktopPets
             AgentSnapshot agy,
             AgentSnapshot codex,
             AgentSnapshot claude,
+            AgentSnapshot deepseek,
             MusicSnapshot music,
             StateMonitor monitor,
             AppSettings settings)
@@ -237,6 +243,9 @@ namespace AiDesktopPets
             bool agyHook = File.Exists(Path.Combine(home, ".gemini", "config", "hooks.json"));
             bool codexHook = File.Exists(Path.Combine(home, ".codex", "hooks.json"));
             bool claudeHook = File.Exists(Path.Combine(home, ".claude", "settings.json"));
+            string dshEnv = Environment.GetEnvironmentVariable("DSH_HOME");
+            string dshRoot = (!string.IsNullOrWhiteSpace(dshEnv)) ? dshEnv.Trim() : Path.Combine(home, ".dsh");
+            bool dshHook = File.Exists(Path.Combine(dshRoot, "hooks.json"));
 
             var sb = new StringBuilder();
             sb.AppendLine("```text");
@@ -246,10 +255,11 @@ namespace AiDesktopPets
             sb.AppendLine(".NET Runtime: " + Environment.Version);
             sb.AppendLine("Memory:       " + privMb + " MB Private / " + wsMb + " MB WS / " + handles + " handles");
             sb.AppendLine("UDP Hook:     Bound=" + monitor.UdpBoundSuccessfully + " Port=" + settings.UdpPort + " Packets=" + monitor.HookPacketsReceived);
-            sb.AppendLine("Hook Files:   Agy=" + agyHook + " Codex=" + codexHook + " Claude=" + claudeHook);
+            sb.AppendLine("Hook Files:   Agy=" + agyHook + " Codex=" + codexHook + " Claude=" + claudeHook + " DeepSeek=" + dshHook);
             sb.AppendLine("Antigravity:  Activity=" + agy.Activity + " Proc=" + agy.ProcessRunning + " Ch=" + agy.Channel + " Last=" + agy.LastEventLabel);
             sb.AppendLine("Codex:        Activity=" + codex.Activity + " Proc=" + codex.ProcessRunning + " Ch=" + codex.Channel + " Last=" + codex.LastEventLabel);
             sb.AppendLine("Claude Code:  Activity=" + claude.Activity + " Proc=" + claude.ProcessRunning + " Ch=" + claude.Channel + " Last=" + claude.LastEventLabel);
+            sb.AppendLine("DeepSeek:     Activity=" + deepseek.Activity + " Proc=" + deepseek.ProcessRunning + " Ch=" + deepseek.Channel + " Last=" + deepseek.LastEventLabel);
             sb.AppendLine("Music SMTC:   Running=" + music.IsAppRunning + " Playing=" + music.IsPlaying + " Kind=" + music.PlayerKind + " AnyPlayer=" + settings.AllowAnyMediaPlayer);
             sb.AppendLine("Settings:     Scale=" + settings.PixelScale + "x Cast=" + (PetCastPreset)settings.CastMode + " Solo=" + settings.SoloCompanionMode + " FullscreenPause=" + settings.AutoHideFullscreen);
             sb.AppendLine("```");

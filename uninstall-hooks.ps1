@@ -116,4 +116,44 @@ if (Test-Path $ClaudeSettingsPath) {
     Write-Host "[跳过] 未找到 Claude Code settings.json"
 }
 
+# 4. Clean DeepSeekHarness hooks.json
+$DshRootDir = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }
+$DshHooksPath = Join-Path $DshRootDir "hooks.json"
+if (Test-Path $DshHooksPath) {
+    $raw = Get-Content -Path $DshHooksPath -Raw -Encoding UTF8
+    $parsed = $raw | ConvertFrom-Json
+    $dshRoot = [ordered]@{}
+    $remainingDshHooks = 0
+    foreach ($prop in $parsed.PSObject.Properties) {
+        if ($prop.Name -eq "hooks" -and $prop.Value) {
+            $hMap = [ordered]@{}
+            foreach ($evProp in $prop.Value.PSObject.Properties) {
+                $kept = @()
+                foreach ($entry in @($evProp.Value)) {
+                    $isOurs = $false
+                    if ($entry.hooks) {
+                        foreach ($h in @($entry.hooks)) {
+                            if ($h.command -and ($h.command -like "*pet-hook.exe*")) { $isOurs = $true }
+                        }
+                    }
+                    if (-not $isOurs) { $kept += $entry }
+                }
+                if ($kept.Count -gt 0) { $hMap[$evProp.Name] = $kept; $remainingDshHooks++ }
+            }
+            if ($remainingDshHooks -gt 0) { $dshRoot["hooks"] = $hMap }
+        } else {
+            $dshRoot[$prop.Name] = $prop.Value
+        }
+    }
+    if ($dshRoot.Count -eq 0) {
+        Remove-Item -Path $DshHooksPath -Force
+        Write-Host "[OK] 已移除空的 DeepSeekHarness hooks.json"
+    } else {
+        Write-JsonNoBom $DshHooksPath $dshRoot
+        Write-Host "[OK] 已从 DeepSeekHarness hooks.json 移除桌宠钩子（保留其他配置）"
+    }
+} else {
+    Write-Host "[跳过] 未找到 DeepSeekHarness hooks.json"
+}
+
 Write-Host "卸载完成，桌宠仍可通过只读本地日志继续监听。"
