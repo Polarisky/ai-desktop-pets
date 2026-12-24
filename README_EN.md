@@ -66,7 +66,17 @@ powershell -ExecutionPolicy Bypass -File .\install-hooks.ps1
 
 ---
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers**: [@Polarisky](https://github.com/Polarisky)
+- **Approvers**: [@Polarisky](https://github.com/Polarisky)
+- **Privacy Policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [SECURITY.md](SECURITY.md) for full details.
+
+---
+
 ## Documentation & License
 
-- [Changelog](CHANGELOG.md) · [Open Hook Protocol](docs/HOOK_PROTOCOL.md) · [Contributing Guide](CONTRIBUTING.md) · [Security & Privacy](SECURITY.md)
+- [Changelog](CHANGELOG.md) · [Open Hook Protocol](docs/HOOK_PROTOCOL.md) · [Contributing Guide](CONTRIBUTING.md) · [Security & Privacy Policy](SECURITY.md)
 - Licensed under the [MIT License](LICENSE). All code and pixel sprites are original clean-room implementations.

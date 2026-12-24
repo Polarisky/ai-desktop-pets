@@ -90,10 +90,20 @@ powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 ---
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers**: [@Polarisky](https://github.com/Polarisky)
+- **Approvers**: [@Polarisky](https://github.com/Polarisky)
+- **Privacy Policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [SECURITY.md](SECURITY.md) for full security and privacy details.
+
+---
+
 ## 更多文档与社区
 
 - [更新日志 (CHANGELOG.md)](CHANGELOG.md)
 - [开放通用 Hook / UDP 接入协议 (docs/HOOK_PROTOCOL.md)](docs/HOOK_PROTOCOL.md)
 - [参与贡献与自定义像素画指南 (CONTRIBUTING.md)](CONTRIBUTING.md)
-- [安全与隐私说明 (SECURITY.md)](SECURITY.md)
+- [安全、隐私与代码签名政策 (SECURITY.md)](SECURITY.md)
 - **开源协议**：采用 [MIT License](LICENSE)，所有代码与像素点阵动画均为独立原创编写。

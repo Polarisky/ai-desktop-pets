@@ -43,6 +43,7 @@ $HookExe = Join-Path $Bin "pet-hook.exe"
 & $Csc /nologo /optimize+ /target:exe /platform:anycpu `
     /out:$HookExe `
     /r:"$Fw\System.dll" `
+    (Join-Path $Src "HookAssemblyInfo.cs") `
     (Join-Path $Src "HookNotifier.cs")
 if ($LASTEXITCODE -ne 0) { throw "pet-hook.exe 编译失败 (exit $LASTEXITCODE)" }
 
@@ -62,6 +63,7 @@ $AppArgs = @(
     "/r:$Wpf\PresentationCore.dll",
     "/r:$Wpf\PresentationFramework.dll"
 ) + $WinRtRefs + @(
+    (Join-Path $Src "AssemblyInfo.cs"),
     (Join-Path $Src "AgentRegistry.cs"),
     (Join-Path $Src "L10n.cs"),
     (Join-Path $Src "PetCommon.cs"),
