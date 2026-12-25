@@ -187,14 +187,15 @@ namespace AiDesktopPets
             double s = pixelScale;
             if (petCount >= 4) return Math.Max(460.0, Math.Round(122.0 * s));
             if (petCount == 3) return Math.Max(364.0, Math.Round(96.0 * s));
+            if (petCount == 1) return Math.Max(252.0, Math.Round(64.0 * s));
             return Math.Max(268.0, Math.Round(72.0 * s));
         }
 
         public void ResizeForScale(int pixelScale, bool resetPositions, int slotCount = -1)
         {
             _currentPixelScale = pixelScale;
-            if (slotCount < 1) slotCount = Math.Max(2, _activePets.Count);
-            _configuredSlotCount = Math.Max(2, Math.Min(4, slotCount));
+            if (slotCount < 1) slotCount = Math.Max(1, _activePets.Count);
+            _configuredSlotCount = Math.Max(1, Math.Min(4, slotCount));
 
             double s = pixelScale;
             StageWidth = ComputeStageWidth(pixelScale, _configuredSlotCount);
@@ -279,7 +280,7 @@ namespace AiDesktopPets
             for (int i = 0; i < _activePets.Count; i++) prevMask |= (1 << (int)_activePets[i].Kind);
 
             int newCount = Math.Min(4, rosterSnaps.Count);
-            int targetSlotBucket = Math.Max(2, newCount);
+            int targetSlotBucket = Math.Max(1, newCount);
             bool sizeChanged = (targetSlotBucket != _configuredSlotCount) || (pixelScale != _currentPixelScale);
 
             _activePets.Clear();
@@ -726,33 +727,50 @@ namespace AiDesktopPets
                 }
                 else if (busyCount == 1)
                 {
-                    for (int i = 0; i < n; i++)
+                    if (n == 1)
                     {
-                        if (_activeSnaps[i].IsBusy)
+                        // Solo pet + mini laptop centered cleanly on stage!
+                        _targetXs[0] = midX - 3.5 * s;
+                        _faceRights[0] = true;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < n; i++)
                         {
-                            double lMin, lMax;
-                            GetLaneBounds(i, n, minX, span, s, out lMin, out lMax);
-                            _targetXs[i] = (lMin + lMax) * 0.5;
-                            _faceRights[i] = (i < n / 2);
+                            if (_activeSnaps[i].IsBusy)
+                            {
+                                double lMin, lMax;
+                                GetLaneBounds(i, n, minX, span, s, out lMin, out lMax);
+                                _targetXs[i] = (lMin + lMax) * 0.5;
+                                _faceRights[i] = (i < n / 2);
+                            }
                         }
                     }
                 }
                 else if (_renderedGuest != GuestKind.None && _guestPresence > 0.3 && !dancing)
                 {
-                    int leftCount = n / 2;
-                    for (int i = 0; i < n; i++)
+                    if (n == 1)
                     {
-                        if (i < leftCount)
+                        _targetXs[0] = Math.Max(minX, midX - 10.5 * s);
+                        _faceRights[0] = true;
+                    }
+                    else
+                    {
+                        int leftCount = n / 2;
+                        for (int i = 0; i < n; i++)
                         {
-                            int r = (leftCount - 1) - i;
-                            _targetXs[i] = Math.Max(minX, midX - (16.0 + r * 14.5) * s);
-                            _faceRights[i] = true;
-                        }
-                        else
-                        {
-                            int r = i - leftCount;
-                            _targetXs[i] = Math.Min(maxX, midX + (16.0 + r * 14.5) * s);
-                            _faceRights[i] = false;
+                            if (i < leftCount)
+                            {
+                                int r = (leftCount - 1) - i;
+                                _targetXs[i] = Math.Max(minX, midX - (16.0 + r * 14.5) * s);
+                                _faceRights[i] = true;
+                            }
+                            else
+                            {
+                                int r = i - leftCount;
+                                _targetXs[i] = Math.Min(maxX, midX + (16.0 + r * 14.5) * s);
+                                _faceRights[i] = false;
+                            }
                         }
                     }
                 }
@@ -951,9 +969,13 @@ namespace AiDesktopPets
 
             if (_renderedGuest != GuestKind.None && _guestPresence > 0.05)
             {
-                double desiredX = ((inSynergy && Theatre.ActiveScene != SynergyScene.PlayfulStacking) || IsFeedingSnack || _activePets.Count >= 3)
-                    ? (StageWidth - 7.5 * s)
-                    : midX;
+                double desiredX;
+                if ((inSynergy && Theatre.ActiveScene != SynergyScene.PlayfulStacking) || IsFeedingSnack || _activePets.Count >= 3)
+                    desiredX = StageWidth - 7.5 * s;
+                else if (_activePets.Count == 1)
+                    desiredX = midX + 10.5 * s;
+                else
+                    desiredX = midX;
                 _guestX += (desiredX - _guestX) * Math.Min(1.0, dt * 6.0);
 
                 _guestInteractTimer += dt;

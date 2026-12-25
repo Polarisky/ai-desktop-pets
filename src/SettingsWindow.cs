@@ -192,7 +192,7 @@ namespace AiDesktopPets
                 L10n.T("舞台阵容模式", "Stage Roster"),
                 new[]
                 {
-                    L10n.T("✨ 随用随现 (用哪个AI出哪个宠，最多4只)", "✨ Auto Dynamic (Active AIs, up to 4)"),
+                    L10n.T("✨ 随用随现 (开几个AI出几只宠，1~4只)", "✨ Auto Dynamic (1 AI → 1 pet, up to 4)"),
                     L10n.T("🌟 四宠同台 (紫猫+白龙+小螃蟹+蓝鲸)", "🌟 All 4 Together (Cat+Dragon+Crab+Whale)"),
                     L10n.T("🐱 紫猫 + 🐉 白龙 (Antigravity + Codex)", "🐱 Cat + 🐉 Dragon"),
                     L10n.T("🦀 小螃蟹 + 🐉 白龙 (Claude + Codex)", "🦀 Crab + 🐉 Dragon"),
@@ -250,7 +250,7 @@ namespace AiDesktopPets
                 }));
 
             c1.Children.Add(Spacer(6));
-            c1.Children.Add(CheckRow(L10n.T("🤝 单助手伴跑组队 (仅开1个AI也有搭档加油组队)", "🤝 Solo Co-Pilot Mode (Partner teams up for 1 AI)"), _settings.SoloCompanionMode, v => { _settings.SoloCompanionMode = v; SaveAndNotify(); }));
+            c1.Children.Add(CheckRow(L10n.T("🤝 单助手伴跑组队 (勾选后仅开1个AI也拉搭档陪跑)", "🤝 Solo Co-Pilot Mode (Summon partner even for 1 AI)"), _settings.SoloCompanionMode, v => { _settings.SoloCompanionMode = v; SaveAndNotify(); }));
             c1.Children.Add(CheckRow(L10n.T("✨ 显示脚底光环特效", "✨ Show Floor Aura Glow"), _settings.ShowAura, v => { _settings.ShowAura = v; SaveAndNotify(); }));
             c1.Children.Add(CheckRow(L10n.T("💬 显示头顶状态图标", "💬 Show Overhead Status Badges"), _settings.ShowStatusBadges, v => { _settings.ShowStatusBadges = v; SaveAndNotify(); }));
         }

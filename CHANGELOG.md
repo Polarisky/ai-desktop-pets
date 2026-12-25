@@ -2,6 +2,16 @@
 
 All notable changes to **AI Desktop Pets** are documented in this file.
 
+## [v2.5.0] - 2026-12-25
+
+### Changed
+- **Strict 1-to-N Dynamic Pet Roster (`1 AI → 1 Pet`, `N AIs → N Pets`)**:
+  - In the default `Auto Dynamic` mode, running only **1** AI tool (e.g., only Codex or only Antigravity) now displays **strictly 1 matching pixel pet** on a compact solo stage (`64×scale`, `256px` at `4x` — still cleanly fitting the expanded music bar); launching 2, 3, or 4 AIs dynamically expands the stage to show all 2–4 active pets together;
+  - When 0 AIs are currently running, falls back smartly to the AI agent(s) installed on the PC (e.g., a Codex-only machine sees only 1 sleeping White Dragon even before launching Codex);
+  - Centered solo working pose (pet + mini laptop balanced horizontally) and symmetrical 1-pet + QQ/WeChat guest staging;
+  - Added automatic one-time settings migration (`SettingsVersion = 2`) so users upgrading from `v2.2`–`v2.4` smoothly switch to strict 1-pet mode by default, while keeping **Solo Co-Pilot Mode** available as an opt-in checkbox in Preferences (`⚙️ 偏好设置`).
+- **New Solo Preview Demo**: Added `🐉 单宠预览：仅 Codex 白龙工作` to the right-click Preview submenu.
+
 ## [v2.4.0] - 2026-12-23
 
 ### Added

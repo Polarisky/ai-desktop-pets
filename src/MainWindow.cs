@@ -187,6 +187,7 @@ namespace AiDesktopPets
         private AgentSnapshot _claudeSnap = new AgentSnapshot { Kind = AgentKind.Claude, Activity = PetActivity.Offline };
         private AgentSnapshot _deepseekSnap = new AgentSnapshot { Kind = AgentKind.DeepSeek, Activity = PetActivity.Offline };
         private readonly System.Collections.Generic.List<AgentSnapshot> _rosterBuf = new System.Collections.Generic.List<AgentSnapshot>(4);
+        private readonly int _installedAgentMask;
         private MusicSnapshot _musicSnap = new MusicSnapshot { AppName = "音乐" };
         private GuestSnapshot _guestSnap = new GuestSnapshot { ActiveGuest = GuestKind.None };
 
@@ -222,6 +223,7 @@ namespace AiDesktopPets
         {
             _settings = AppSettings.Load();
             L10n.Apply((AppLanguage)_settings.LanguageMode);
+            _installedAgentMask = DetectInstalledAgentsMask();
             _stats = DailyStats.Load();
             _engine = new StageEngine(_settings.PixelScale);
             _engine.Theatre.OnBugDefeated = () => { if (_monitor.DemoMode == DemoOverrideMode.Live) _stats.BugsDefeated++; };
@@ -639,6 +641,23 @@ namespace AiDesktopPets
             }
         }
 
+        private static int DetectInstalledAgentsMask()
+        {
+            int mask = 0;
+            try
+            {
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (Directory.Exists(Path.Combine(home, ".gemini", "antigravity"))) mask |= (1 << (int)AgentKind.Antigravity);
+                if (Directory.Exists(Path.Combine(home, ".codex"))) mask |= (1 << (int)AgentKind.Codex);
+                if (Directory.Exists(Path.Combine(home, ".claude"))) mask |= (1 << (int)AgentKind.Claude);
+                string dshEnv = Environment.GetEnvironmentVariable("DSH_HOME");
+                string dshRoot = (!string.IsNullOrWhiteSpace(dshEnv)) ? dshEnv.Trim() : Path.Combine(home, ".dsh");
+                if (Directory.Exists(dshRoot)) mask |= (1 << (int)AgentKind.DeepSeek);
+            }
+            catch { }
+            return mask;
+        }
+
         private void BuildActiveRoster(
             AgentSnapshot agy, AgentSnapshot codex, AgentSnapshot claude, AgentSnapshot deepseek,
             System.Collections.Generic.List<AgentSnapshot> result)
@@ -648,6 +667,16 @@ namespace AiDesktopPets
             if (_monitor.DemoMode == DemoOverrideMode.AllFourWorking)
             {
                 result.Add(agy); result.Add(codex); result.Add(claude); result.Add(deepseek);
+                return;
+            }
+            if (_monitor.DemoMode == DemoOverrideMode.CodexWorking)
+            {
+                result.Add(codex);
+                return;
+            }
+            if (_monitor.DemoMode == DemoOverrideMode.AgyWorking)
+            {
+                result.Add(agy);
                 return;
             }
             if (_monitor.DemoMode == DemoOverrideMode.ClaudeWorking)
@@ -684,7 +713,7 @@ namespace AiDesktopPets
                 result.Add(claude); result.Add(deepseek); return;
             }
 
-            // AutoSmart (随用随现): dynamically display whichever of the 4 AI tools are currently running/active (up to all 4 together!)
+            // AutoSmart (随用随现): strictly 1 running AI -> 1 pet, N running AIs -> N pets (up to all 4 together)!
             if (_monitor.DemoMode != DemoOverrideMode.Live)
             {
                 result.Add(agy); result.Add(codex);
@@ -698,13 +727,17 @@ namespace AiDesktopPets
 
             if (result.Count == 0)
             {
-                // Cozy default duo when no AI tool is open yet
-                result.Add(agy);
-                result.Add(codex);
+                // When 0 AI tools are running right now, show sleeping mascot(s) matching what's installed on this PC!
+                if ((_installedAgentMask & (1 << (int)AgentKind.Antigravity)) != 0) result.Add(agy);
+                if ((_installedAgentMask & (1 << (int)AgentKind.Codex)) != 0) result.Add(codex);
+                if ((_installedAgentMask & (1 << (int)AgentKind.Claude)) != 0) result.Add(claude);
+                if ((_installedAgentMask & (1 << (int)AgentKind.DeepSeek)) != 0) result.Add(deepseek);
+                // If user has none detected yet, show 1 cozy sleeping Purple Cat
+                if (result.Count == 0) result.Add(agy);
             }
             else if (result.Count == 1 && _settings.SoloCompanionMode)
             {
-                // Pair solo AI user with a cheerful companion partner!
+                // Optional opt-in Solo Co-Pilot: pair solo AI with a cheerful companion partner!
                 AgentKind solo = result[0].Kind;
                 if (solo == AgentKind.Codex) { result.Insert(0, agy); }
                 else if (solo == AgentKind.Antigravity) { result.Add(codex); }
@@ -1189,6 +1222,9 @@ namespace AiDesktopPets
                 () => SetPreview(DemoOverrideMode.Live, null, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.Live && !_engine.Theatre.ForcedScene.HasValue && !_musicMonitor.ForceDanceDemo && _presenceMonitor.DemoGuestOverride == GuestKind.None);
             demoMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+            AddDemoItem(demoMenu, L10n.T("🐉 单宠预览：仅 Codex 白龙工作", "🐉 Solo Demo: Codex Dragon Only"),
+                () => SetPreview(DemoOverrideMode.CodexWorking, null, false, GuestKind.None),
+                () => _monitor.DemoMode == DemoOverrideMode.CodexWorking);
             AddDemoItem(demoMenu, L10n.T("🌟 四宠同台武装御敌 (猫+龙+蟹+鲸)", "🌟 All 4 Pets Bug Battle"),
                 () => SetPreview(DemoOverrideMode.AllFourWorking, SynergyScene.BugBattle, false, GuestKind.None),
                 () => _monitor.DemoMode == DemoOverrideMode.AllFourWorking && _engine.Theatre.ForcedScene == SynergyScene.BugBattle);

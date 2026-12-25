@@ -6,7 +6,7 @@ namespace AiDesktopPets
 {
     public static class AppMeta
     {
-        public const string Version = "2.4.0";
+        public const string Version = "2.5.0";
         public const string RepoSlug = "Polarisky/ai-desktop-pets";
         public const string ReleasesUrl = "https://github.com/Polarisky/ai-desktop-pets/releases";
     }
@@ -267,6 +267,7 @@ namespace AiDesktopPets
 
     public class AppSettings
     {
+        public int SettingsVersion { get; set; }
         public int PixelScale { get; set; }
         public bool Topmost { get; set; }
         public bool ClickThrough { get; set; }
@@ -294,6 +295,7 @@ namespace AiDesktopPets
 
         public AppSettings()
         {
+            SettingsVersion = 2;
             PixelScale = 4;
             Topmost = true;
             ClickThrough = false;
@@ -306,7 +308,7 @@ namespace AiDesktopPets
             MusicBarMode = (int)MusicBarVisibility.Auto;
             MusicBarCollapsed = false;
             EnabledSynergyMask = 63;
-            SoloCompanionMode = true;
+            SoloCompanionMode = false;
             GuestTriggerSeconds = 15;
             AutoHideFullscreen = true;
             HealthRemindMinutes = 45;
@@ -367,8 +369,14 @@ namespace AiDesktopPets
                         if (loaded.AuraThemeMode < 0 || loaded.AuraThemeMode > 1) loaded.AuraThemeMode = 0;
                         if (loaded.LanguageMode < 0 || loaded.LanguageMode > 2) loaded.LanguageMode = 0;
                         if (loaded.CastMode < 0 || loaded.CastMode > 5) loaded.CastMode = 0;
-                        // Backfill SoloCompanionMode=true for settings files saved before v2.2
-                        if (json.IndexOf("\"SoloCompanionMode\"", StringComparison.Ordinal) < 0) loaded.SoloCompanionMode = true;
+                        // v2.5 migration: switch default to strict 1-AI -> 1-pet, N-AIs -> N-pets dynamic stage
+                        bool hasVersionField = json.IndexOf("\"SettingsVersion\"", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!hasVersionField || loaded.SettingsVersion < 2)
+                        {
+                            loaded.SoloCompanionMode = false;
+                            loaded.SettingsVersion = 2;
+                            loaded.Save();
+                        }
                         return loaded;
                     }
                 }

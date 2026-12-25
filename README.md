@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-7eb6ff.svg)](#快速开始)
 
 一款超轻量级、纯原生、零外部依赖的 **Windows 10/11 像素桌面宠物**（C# / WPF `SoftwareOnly`，编译后仅约 `225 KB`，零逐帧内存泄漏）。  
-实时监听 **Google Antigravity**、**OpenAI Codex**、**Claude Code** 与 **DeepSeekHarness (`dsh`)** 四大 AI 编程助手——**你在用哪几个 AI，对应的宠物就会动态出现，最多四宠同台并肩作战！**
+实时监听 **Google Antigravity**、**OpenAI Codex**、**Claude Code** 与 **DeepSeekHarness (`dsh`)** 四大 AI 编程助手——**启动 1 个 AI 就干净显示 1 只宠，启动多个自动同台显示多只（最多四宠同台并肩作战）！**
 
 <table>
   <tr>
@@ -26,14 +26,14 @@
 
 ## 核心特性
 
-### 1. 🐾 四大像素主角 & 「随用随现」动态多宠舞台（v2.4 新增 DeepSeekHarness 蓝鲸！）
+### 1. 🐾 四大像素主角 & 「随用随现」1~4 宠动态舞台（v2.5 支持单 AI 精准单宠！）
 - **🐱 Antigravity 紫猫** · **🐉 Codex 白龙** · **🦀 Claude 小螃蟹** · **🐋 DeepSeek 蓝鲸**（工作/开心时头顶还会喷出像素小水花 💦）；
-- **✨ 随用随现动态阵容（默认）**：自动检测你正在使用四大 AI 中的哪几个，**用 2 个出 2 只、用 3 个出 3 只、4 个全开直接「四宠同台」**，舞台自动平滑加宽、零重叠；也可在 **⚙️ 偏好设置** 中一键锁定 **🌟 四宠常驻同台** 或任意经典双宠组合；
+- **✨ 随用随现动态阵容（默认）**：自动检测电脑上正在运行四大 AI 中的哪几个——**只启动 1 个（例如仅 Codex 或仅 Antigravity）就清爽只显示 1 只对应宠物，启动 2 / 3 / 4 个自动平滑加宽舞台同台显示 2 / 3 / 4 只**，零重叠；也可在 **⚙️ 偏好设置** 中一键锁定 **🌟 四宠常驻同台**、经典双宠或开启 **🤝 单助手伴跑组队**；
 - **双通道高可靠监听**：官方 Hooks（毫秒级推送）+ 本地日志被动监听（支持 Antigravity `transcript.jsonl`、Codex `rollout-*.jsonl`、Claude `~/.claude/projects/**/*.jsonl`、DeepSeekHarness `~/.dsh/**/*.jsonl` 与 `.jsonl.zst` 实时流增长检测）；
 - **开放扩展架构**：内置 `AgentRegistry` 与通用本地 Hook/UDP 协议（详见 [docs/HOOK_PROTOCOL.md](docs/HOOK_PROTOCOL.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)），为社区预留了 **Zcode、CodeBuddy、WorkBuddy、豆包、Qoder、Cursor、Gemini CLI** 等更多 AI 角色的零门槛扩展位！
 
-### 2. ⚔️ 双 Agent 协同作战剧场（6 套像素大戏）
-当两位 AI 助手同时工作时（或只安装了单个工具如 **仅 Codex / 仅 Claude Code** 时，通过内置 **🤝 单助手伴跑组队模式** 自动触发），两只宠物会轮播 6 套协同演出：
+### 2. ⚔️ 多 Agent 协同作战剧场（6 套像素大戏）
+当 2~4 位 AI 助手同时工作时（或在 **⚙️ 偏好设置** 中勾选 **🤝 单助手伴跑组队** 时），桌面宠物们会轮播 6 套协同演出：
 - **⚔️ 代码世界御敌作战**：穿戴像素骑士头盔与护盾、手握光剑/烈焰剑/珊瑚刃，联手击退绿色 Bug 甲虫、红眼 404 幽灵和紫色内存泄漏史莱姆，爆出 `FIX!` / `PASS` / `-99`；
 - **🏗️ 联手像素建造工坊**：戴黄色安全帽一起焊接像素小火箭，完工触发 `DEPLOY!` 点火升空；
 - **🔮 黑曜魔法阵炼金召唤** · **🏓 极限 Token 乒乓接力** · **💻 双核并排爆肝** · **🌈 萌系叠叠乐（彩虹极光披风）**。
